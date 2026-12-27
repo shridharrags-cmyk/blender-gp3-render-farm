@@ -1,5 +1,5 @@
 import bpy, bmesh, math, random, os, sys
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 start_f, end_f, out_prefix, asset_dir = 1, 96, "/tmp/frames/frame_", "/tmp/cc0_assets"
