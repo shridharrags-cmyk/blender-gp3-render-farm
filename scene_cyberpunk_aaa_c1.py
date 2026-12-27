@@ -547,6 +547,87 @@ except Exception as e:
 street_col = bpy.data.collections.new("AAA_CyberpunkBoulevard_C2")
 scene.collection.children.link(street_col)
 
+
+# === 4B. REAL 3D-SCANNED CC0 GLB IMPORTER (AUTO-GROUNDING + NOIR WET-SHADER GRADE) ===
+GLB_DIR = os.path.join(ASSET_DIR, "glb")
+
+def import_glb_asset(col, name, filename, loc, target_height, yaw_deg=0.0, darken=1.0, coat_weight=0.20):
+    fpath = os.path.join(GLB_DIR, filename)
+    if not os.path.exists(fpath):
+        print(f"[WARN] GLB not found: {fpath}", flush=True)
+        return None
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=fpath)
+    imported = [o for o in bpy.data.objects if o not in before]
+    if not imported:
+        return None
+
+    root = bpy.data.objects.new(name, None)
+    col.objects.link(root)
+
+    for o in imported:
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        col.objects.link(o)
+        if o.parent is None:
+            o.parent = root
+
+    bpy.context.view_layer.update()
+    from mathutils import Vector as _Vec
+    min_x = min_y = min_z = 1e9
+    max_x = max_y = max_z = -1e9
+    meshes = [o for o in imported if o.type == 'MESH']
+    for m in meshes:
+        for corner in m.bound_box:
+            wc = m.matrix_world @ _Vec(corner)
+            min_x = min(min_x, wc.x); max_x = max(max_x, wc.x)
+            min_y = min(min_y, wc.y); max_y = max(max_y, wc.y)
+            min_z = min(min_z, wc.z); max_z = max(max_z, wc.z)
+
+        if m.data and m.data.materials:
+            for slot_i, mat in enumerate(m.data.materials):
+                if mat and mat.use_nodes:
+                    mat_copy = mat.copy()
+                    m.data.materials[slot_i] = mat_copy
+                    nt = mat_copy.node_tree
+                    for nd in nt.nodes:
+                        if nd.type == 'BSDF_PRINCIPLED':
+                            if "Coat Weight" in nd.inputs:
+                                nd.inputs["Coat Weight"].default_value = coat_weight
+                            if "Coat Roughness" in nd.inputs:
+                                nd.inputs["Coat Roughness"].default_value = 0.14
+                            if darken < 0.99:
+                                bc = nd.inputs["Base Color"]
+                                if bc.is_linked:
+                                    src_sock = bc.links[0].from_socket
+                                    nt.links.remove(bc.links[0])
+                                    hsv = nt.nodes.new("ShaderNodeHueSaturation")
+                                    hsv.inputs["Value"].default_value = darken
+                                    hsv.inputs["Saturation"].default_value = 0.85
+                                    nt.links.new(src_sock, hsv.inputs["Color"])
+                                    nt.links.new(hsv.outputs["Color"], bc)
+                                else:
+                                    c = bc.default_value
+                                    bc.default_value = (c[0]*darken, c[1]*darken, c[2]*darken, c[3])
+
+    raw_h = max(1e-4, max_z - min_z)
+    scale_f = target_height / raw_h
+    cx = (min_x + max_x) * 0.5
+    cy = (min_y + max_y) * 0.5
+
+    for o in imported:
+        if o.parent == root:
+            o.location.x -= cx
+            o.location.y -= cy
+            o.location.z -= min_z
+
+    root.scale = (scale_f, scale_f, scale_f)
+    root.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
+    root.location = loc
+    bpy.context.view_layer.update()
+    print(f"[GLB OK] {name} ({filename}) h={target_height:.2f}m @ {loc}", flush=True)
+    return root
+
 # === 5. WET BOULEVARD, SIDEWALKS & FLUSH MANHOLES ===
 add_box(street_col, "WetBoulevard", (0.0, 38.0, -0.15), (12.4, 104.0, 0.30), mat_asphalt, bevel=0.0)
 for side in (-1, 1):
@@ -724,23 +805,37 @@ for side_a in (-1, 1):
     brace = add_box(street_col, f"BridgeArchBrace_{side_a}", (side_a * 7.8, bridge_y - 1.6, bridge_z - 2.1), (4.6, 0.65, 0.65), mat_steel, bevel=0.03)
     brace.rotation_euler = (0.0, math.radians(side_a * 38.0), 0.0)
 
-# Detailed Multi-Window Elevated Cyberpunk Monorail (NO blown-out lightsaber bar!)
-add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.8), (21.5, 1.6, 0.72), mat_steel, bevel=0.04)
-add_box(street_col, "ViaductRail", (0.0, 32.75, 12.28), (21.5, 0.12, 0.22), mat_steel, bevel=0.01)
-train = add_box(street_col, "CyberMonorail", (-15.0, 33.5, 13.0), (11.6, 1.48, 1.56), mat_steel, bevel=0.14)
-# 8 discrete glowing passenger windows + warm headlights
-for wi in range(8):
-    wx_off = -4.55 + wi * 1.30
-    tw = add_box(street_col, f"TrainWin_{wi}", (wx_off, -0.75, 0.12), (0.92, 0.06, 0.56), mat_win_cyan, bevel=0.0)
-    tw.parent = train
-t_stripe = add_box(street_col, "TrainAccent", (0.0, -0.75, -0.36), (11.0, 0.05, 0.08), mat_win_warm, bevel=0.0)
-t_stripe.parent = train
-t_head = add_box(street_col, "TrainHeadlight", (5.82, -0.35, -0.15), (0.08, 0.45, 0.22), mat_win_warm, bevel=0.0)
-t_head.parent = train
-train.location.x = -14.5
-train.keyframe_insert(data_path="location", frame=1)
-train.location.x = 14.5
-train.keyframe_insert(data_path="location", frame=96)
+# REAL 3D-SCANNED 2-CAR ARTICULATED ELEVATED CYBERPUNK METRO TRAIN!
+add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.8), (22.0, 2.5, 0.76), mat_steel, bevel=0.04)
+add_box(street_col, "ViaductRail", (0.0, 32.30, 12.28), (22.0, 0.12, 0.24), mat_steel, bevel=0.01)
+
+train_root = bpy.data.objects.new("CyberMetroConsist", None)
+train_root.location = (-16.0, 33.5, 12.18)
+street_col.objects.link(train_root)
+
+car1 = import_glb_asset(street_col, "MetroCar_Lead", "commuter-electric-train.glb", (3.65, 0.0, 0.0), target_height=2.65, yaw_deg=90.0, darken=0.72, coat_weight=0.45)
+car2 = import_glb_asset(street_col, "MetroCar_Rear", "silver-subway-train-car.glb", (-3.75, 0.0, 0.0), target_height=2.65, yaw_deg=90.0, darken=0.68, coat_weight=0.50)
+
+if car1 is not None:
+    car1.parent = train_root
+if car2 is not None:
+    car2.parent = train_root
+coupler = add_box(street_col, "MetroCoupler", (-0.05, 0.0, 1.32), (0.65, 1.85, 2.05), mat_steel, bevel=0.04)
+coupler.parent = train_root
+for cx_off in (-3.75, 3.65):
+    for wx_off in (-2.2, -0.75, 0.75, 2.2):
+        tw = add_box(street_col, f"MetroWinGlow_{cx_off:.1f}_{wx_off:.1f}", (cx_off + wx_off, -1.04, 1.56), (1.02, 0.05, 0.62), mat_win_cyan, bevel=0.0)
+        tw.parent = train_root
+    tl = add_light(street_col, f"MetroCabinLight_{cx_off:.1f}", 'AREA', (cx_off, -1.35, 1.55), energy=280.0, color=(0.55, 0.88, 1.0), size=2.4, rot=(math.radians(90), 0, 0))
+    tl.parent = train_root
+for hz in (-0.42, 0.42):
+    hl = add_box(street_col, f"MetroHeadlight_{hz:.1f}", (7.12, hz, 0.85), (0.08, 0.24, 0.16), mat_win_warm, bevel=0.0)
+    hl.parent = train_root
+
+train_root.location.x = -16.5
+train_root.keyframe_insert(data_path="location", frame=1)
+train_root.location.x = 15.5
+train_root.keyframe_insert(data_path="location", frame=96)
 
 # Art Deco Clock Megastructure with DEEP RECESSED RIBBED TUNNEL (ZERO flat white box!)
 ct_y = 66.0
@@ -939,52 +1034,26 @@ add_sculpted_hero_car("HeroCar_LeftFG", (-4.15, 6.2, 0.0), 13.0, mat_car_midnigh
 add_sculpted_hero_car("HeroCar_MidLeft", (-2.75, 22.5, 0.0), -4.0, mat_car_burgundy)
 add_sculpted_hero_car("HeroCar_FarCenter", (1.90, 31.5, 0.0), 0.0, mat_car_midnight)
 
-# === 10. CLEAN BACKLIT NEO-NOIR TRENCHCOAT SILHOUETTE (ZERO ZEBRA BANDS!) ===
-walker = bpy.data.objects.new("WalkerRoot", None)
-walker.location = (-0.55, 15.0, 0.0)
-street_col.objects.link(walker)
+# === 10. REAL 3D-SCANNED HERO WALKER + SIDEWALK ARCADE PEDESTRIANS ===
+walker = import_glb_asset(
+    street_col, "HeroWalker_Scan", "walking-pedestrian-man.glb",
+    (-0.55, 14.8, 0.0), target_height=1.78, yaw_deg=180.0, darken=0.32, coat_weight=0.22
+)
+if walker is not None:
+    for f_i in (1, 24, 48, 72, 96):
+        t = (f_i - 1) / 95.0
+        walker.location.y = 14.8 + t * 3.4
+        walker.location.z = 0.025 * abs(math.sin(t * math.pi * 4.0))
+        walker.keyframe_insert(data_path="location", frame=f_i)
 
-coat_mesh = bpy.data.meshes.new("WalkerTrenchcoat")
-bm_c = bmesh.new()
-coat_rings_spec = [
-    (0.46, 0.27, 0.18),
-    (0.76, 0.23, 0.16),
-    (1.06, 0.19, 0.14),
-    (1.32, 0.23, 0.15),
-    (1.48, 0.25, 0.14),
-    (1.56, 0.11, 0.10),
+ped_specs = [
+    ("Ped_ArcadeL1", "woman-in-trench-coat.glb", (-7.15, 13.6, 0.18), 1.68, 165.0, 0.42),
+    ("Ped_ArcadeL2", "man-in-black-suit.glb",    (-7.65, 14.4, 0.18), 1.78, 140.0, 0.55),
+    ("Ped_ArcadeL3", "man-in-trench-coat.glb",   (-6.90, 21.8, 0.18), 1.76, -15.0, 0.38),
+    ("Ped_ArcadeR1", "woman-in-trench-coat.glb", (7.35,  24.2, 0.18), 1.69, 195.0, 0.40),
 ]
-n_seg = 20
-c_rings = []
-for rz, rx, ry in coat_rings_spec:
-    ring = [bm_c.verts.new((math.cos(k * math.tau / n_seg) * rx, math.sin(k * math.tau / n_seg) * ry, rz)) for k in range(n_seg)]
-    c_rings.append(ring)
-for i in range(len(c_rings) - 1):
-    for k in range(n_seg):
-        kn = (k + 1) % n_seg
-        f = bm_c.faces.new((c_rings[i][k], c_rings[i][kn], c_rings[i+1][kn], c_rings[i+1][k]))
-        f.smooth = True
-bm_c.faces.new(c_rings[-1])
-bmesh.ops.recalc_face_normals(bm_c, faces=bm_c.faces)
-bm_c.to_mesh(coat_mesh); bm_c.free()
-coat_obj = bpy.data.objects.new("WalkerTrenchcoat", coat_mesh)
-coat_obj.data.materials.append(mat_coat); coat_obj.parent = walker; street_col.objects.link(coat_obj)
-
-# Arms + striding legs + head
-arm_l = add_cyl(street_col, "WalkerArmL", (-0.25, 0.03, 1.15), 0.065, 0.62, mat_coat, rot=(math.radians(10), math.radians(6), 0), segs=12)
-arm_l.parent = walker
-arm_r = add_cyl(street_col, "WalkerArmR", (0.25, -0.03, 1.15), 0.065, 0.62, mat_coat, rot=(math.radians(-10), math.radians(-6), 0), segs=12)
-arm_r.parent = walker
-leg_l = add_cyl(street_col, "WalkerLegL", (-0.11, 0.08, 0.36), 0.072, 0.72, mat_coat, rot=(math.radians(-16), 0, 0), segs=12)
-leg_l.parent = walker
-leg_r = add_cyl(street_col, "WalkerLegR", (0.11, -0.08, 0.36), 0.072, 0.72, mat_coat, rot=(math.radians(15), 0, 0), segs=12)
-leg_r.parent = walker
-bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=0.11, location=(0.0, 0.0, 1.67))
-whead = bpy.context.active_object; whead.scale = (0.92, 1.0, 1.18); whead.data.materials.append(mat_coat); whead.parent = walker
-
-walker.keyframe_insert(data_path="location", frame=1)
-walker.location.y = 18.2
-walker.keyframe_insert(data_path="location", frame=96)
+for pname, pglb, ploc, ph, pyaw, pdk in ped_specs:
+    import_glb_asset(street_col, pname, pglb, ploc, target_height=ph, yaw_deg=pyaw, darken=pdk, coat_weight=0.18)
 
 # === 11. HEIGHT-FADED VOLUMETRIC STREET MIST (CRISP CONTRAST — ZERO MILKY WASH!) ===
 mat_vol = bpy.data.materials.new("StreetVolumetricMist_C2")

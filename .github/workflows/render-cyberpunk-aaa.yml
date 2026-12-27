@@ -55,7 +55,11 @@ jobs:
             fi
           done
           /tmp/blender-5.0.1/5.0/python/bin/python3.11 -m pip install -q Pillow || true
-          ls -lh /tmp/cc0_assets/
+          mkdir -p /tmp/cc0_assets/glb
+          for slug in walking-pedestrian-man man-in-trench-coat woman-in-trench-coat man-in-black-suit commuter-electric-train silver-subway-train-car; do
+            [ -f "/tmp/cc0_assets/glb/${slug}.glb" ] || curl -fsSL --retry 3 "https://mint.gg/free-3d-models/download/${slug}.glb" -o "/tmp/cc0_assets/glb/${slug}.glb"
+          done
+          ls -lh /tmp/cc0_assets/ /tmp/cc0_assets/glb/
 
       - name: Render 12-Frame Shard (96 Frames Total @ 24fps 1280x720)
         run: |
