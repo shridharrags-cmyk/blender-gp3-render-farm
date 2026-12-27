@@ -53,6 +53,10 @@ jobs:
             "Textures/jpg/2k/metal_plate_02/metal_plate_02_rough_2k.jpg" \
             "Textures/jpg/2k/metal_plate_02/metal_plate_02_nor_gl_2k.jpg" \
             "HDRIs/hdr/2k/modern_buildings_night_2k.hdr"; do
+          mkdir -p /tmp/cc0_assets/glb
+          for slug in walking-pedestrian-man man-in-trench-coat woman-in-trench-coat man-in-black-suit commuter-electric-train silver-subway-train-car; do
+            [ -f "/tmp/cc0_assets/glb/${slug}.glb" ] || curl -fsSL --retry 3 "https://mint.gg/free-3d-models/download/${slug}.glb" -o "/tmp/cc0_assets/glb/${slug}.glb"
+          done
             fname=$(basename "$rel")
             if [ ! -f "/tmp/cc0_assets/$fname" ]; then
               curl -fsSL --retry 3 -A "CyberpunkAAARenderFarm/1.0" -o "/tmp/cc0_assets/$fname" "$BASE/$rel" || true
