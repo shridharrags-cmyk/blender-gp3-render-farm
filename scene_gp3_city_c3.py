@@ -41,16 +41,17 @@ def catmull_rom(pts, steps=8, closed=False):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
-# Fast Studio Cycles CPU: 14 adaptive samples + OpenImageDenoise + Persistent Data
+# Fast Studio Cycles CPU: 16 adaptive samples + OpenImageDenoise + Persistent Data
 scene.render.engine = 'CYCLES'
 scene.cycles.device = 'CPU'
-scene.cycles.samples = 14
+scene.cycles.samples = 16
 scene.cycles.use_denoising = True
 scene.cycles.use_adaptive_sampling = True
-scene.cycles.adaptive_threshold = 0.04
+scene.cycles.adaptive_threshold = 0.035
 scene.cycles.max_bounces = 4
 scene.cycles.diffuse_bounces = 2
 scene.cycles.glossy_bounces = 2
+scene.cycles.transparent_max_bounces = 8
 scene.cycles.volume_bounces = 0
 scene.render.use_persistent_data = True
 
@@ -69,112 +70,161 @@ try:
     scene.view_settings.look = 'AgX - Medium High Contrast'
 except Exception:
     pass
-scene.view_settings.exposure = 0.35
+scene.view_settings.exposure = 0.12
 
-# Rich Golden-Hour-to-Twilight World Sky Gradient (visible behind skyline!)
-world = bpy.data.worlds.new("DuskWorldGH_V2")
+# === TRUE GOLDEN-HOUR-TO-TWILIGHT SKY GRADIENT ===
+world = bpy.data.worlds.new("DuskWorldGH_V3")
 scene.world = world
 world.use_nodes = True
 wn = world.node_tree.nodes; wl = world.node_tree.links; wn.clear()
 w_out = wn.new("ShaderNodeOutputWorld")
 w_bg = wn.new("ShaderNodeBackground")
-w_bg.inputs["Strength"].default_value = 1.45
+w_bg.inputs["Strength"].default_value = 0.95
 tc = wn.new("ShaderNodeTexCoord")
 sep = wn.new("ShaderNodeSeparateXYZ")
+map_r = wn.new("ShaderNodeMapRange")
+map_r.clamp = True
+map_r.inputs["From Min"].default_value = -0.04
+map_r.inputs["From Max"].default_value = 0.36
+map_r.inputs["To Min"].default_value = 0.0
+map_r.inputs["To Max"].default_value = 1.0
+
 ramp = wn.new("ShaderNodeValToRGB")
-ramp.color_ramp.elements[0].position = 0.0
-ramp.color_ramp.elements[0].color = (0.95, 0.42, 0.14, 1.0)  # warm amber-orange dusk horizon
+ramp.color_ramp.elements[0].position = 0.00
+ramp.color_ramp.elements[0].color = (0.04, 0.05, 0.10, 1.0)
 e1 = ramp.color_ramp.elements.new(0.14)
-e1.color = (0.62, 0.28, 0.24, 1.0)                           # rose-coral dusk band
+e1.color = (0.78, 0.30, 0.11, 1.0)
 e2 = ramp.color_ramp.elements.new(0.32)
-e2.color = (0.18, 0.17, 0.30, 1.0)                           # muted lavender-indigo mid-sky
-ramp.color_ramp.elements[1].position = 0.62
-ramp.color_ramp.elements[1].color = (0.04, 0.07, 0.16, 1.0)  # deep twilight zenith
+e2.color = (0.48, 0.21, 0.24, 1.0)
+e3 = ramp.color_ramp.elements.new(0.56)
+e3.color = (0.14, 0.14, 0.28, 1.0)
+ramp.color_ramp.elements[1].position = 0.88
+ramp.color_ramp.elements[1].color = (0.025, 0.04, 0.11, 1.0)
+
 wl.new(tc.outputs["Generated"], sep.inputs["Vector"])
-wl.new(sep.outputs["Z"], ramp.inputs["Fac"])
+wl.new(sep.outputs["Z"], map_r.inputs["Value"])
+wl.new(map_r.outputs["Result"], ramp.inputs["Fac"])
 wl.new(ramp.outputs["Color"], w_bg.inputs["Color"])
 wl.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
 
-rng = random.Random(5022)
+rng = random.Random(5033)
 
-# Architectural Concrete Shader (slightly reflective for warm dusk sky bounce)
-mat_bldg = bpy.data.materials.new("CityConcreteV2")
+mat_bldg = bpy.data.materials.new("CityConcreteV3")
 mat_bldg.use_nodes = True
 bsdf = mat_bldg.node_tree.nodes.get("Principled BSDF")
-bsdf.inputs["Base Color"].default_value = (0.06, 0.07, 0.10, 1.0)
-bsdf.inputs["Roughness"].default_value = 0.48
-bsdf.inputs["Metallic"].default_value = 0.22
+bsdf.inputs["Base Color"].default_value = (0.045, 0.050, 0.075, 1.0)
+bsdf.inputs["Roughness"].default_value = 0.44
+bsdf.inputs["Metallic"].default_value = 0.25
 
-# FIXED XZ Window Grid Shader: map Object (X, Z, Y) into Brick so windows form real 2D grids on vertical facades!
-mat_win = bpy.data.materials.new("CityWindowsV2")
+# === DISCRETE PER-WINDOW LIGHT SHADER (ZERO COW-SPOTS, WARM MUTED AMBER, DARK GLASS UNLIT CELLS) ===
+mat_win = bpy.data.materials.new("CityWindowsV3")
 mat_win.use_nodes = True
 wn2 = mat_win.node_tree.nodes; wl2 = mat_win.node_tree.links; wn2.clear()
 mo = wn2.new("ShaderNodeOutputMaterial")
+mix_sh = wn2.new("ShaderNodeMixShader")
+dark_glass = wn2.new("ShaderNodeBsdfPrincipled")
+dark_glass.inputs["Base Color"].default_value = (0.025, 0.032, 0.055, 1.0)
+dark_glass.inputs["Roughness"].default_value = 0.16
+dark_glass.inputs["Metallic"].default_value = 0.40
+
 em = wn2.new("ShaderNodeEmission")
+em.inputs["Strength"].default_value = 1.95
+
 tc2 = wn2.new("ShaderNodeTexCoord")
 sep_w = wn2.new("ShaderNodeSeparateXYZ")
 comb_w = wn2.new("ShaderNodeCombineXYZ")
 wl2.new(tc2.outputs["Object"], sep_w.inputs["Vector"])
 wl2.new(sep_w.outputs["X"], comb_w.inputs["X"])
-wl2.new(sep_w.outputs["Z"], comb_w.inputs["Y"])  # Z -> Y so Brick rows stack vertically!
+wl2.new(sep_w.outputs["Z"], comb_w.inputs["Y"])
 wl2.new(sep_w.outputs["Y"], comb_w.inputs["Z"])
 
 brick = wn2.new("ShaderNodeTexBrick")
 brick.offset = 0.0
-brick.inputs["Scale"].default_value = 2.6
-brick.inputs["Brick Width"].default_value = 0.45
-brick.inputs["Row Height"].default_value = 0.28
-brick.inputs["Mortar Size"].default_value = 0.09
+brick.inputs["Scale"].default_value = 2.8
+brick.inputs["Brick Width"].default_value = 0.42
+brick.inputs["Row Height"].default_value = 0.26
+brick.inputs["Mortar Size"].default_value = 0.08
 brick.inputs["Mortar Smooth"].default_value = 0.01
-brick.inputs["Color1"].default_value = (1.0, 0.58, 0.20, 1.0)
-brick.inputs["Color2"].default_value = (1.0, 0.84, 0.52, 1.0)
+brick.inputs["Color1"].default_value = (1.0, 0.56, 0.20, 1.0)
+brick.inputs["Color2"].default_value = (1.0, 0.78, 0.46, 1.0)
 brick.inputs["Mortar"].default_value = (0.0, 0.0, 0.0, 1.0)
 
-# Lived-in occupancy noise mask (some apartments lit, some dark)
-noise = wn2.new("ShaderNodeTexNoise")
-noise.inputs["Scale"].default_value = 1.65
-noise.inputs["Detail"].default_value = 1.0
-nramp = wn2.new("ShaderNodeValToRGB")
-nramp.color_ramp.elements[0].position = 0.42
-nramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
-nramp.color_ramp.elements[1].position = 0.56
-nramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+mapping_v = wn2.new("ShaderNodeMapping")
+mapping_v.inputs["Scale"].default_value = (6.67, 10.77, 1.0)
+vor = wn2.new("ShaderNodeTexVoronoi")
+vor.feature = 'F1'
+vor.inputs["Scale"].default_value = 1.0
+vor.inputs["Randomness"].default_value = 0.0
+sep_c = wn2.new("ShaderNodeSeparateColor")
+vramp = wn2.new("ShaderNodeValToRGB")
+vramp.color_ramp.interpolation = 'CONSTANT'
+vramp.color_ramp.elements[0].position = 0.0
+vramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+vramp.color_ramp.elements[1].position = 0.72
+vramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
 
-mix_mul = wn2.new("ShaderNodeMix")
-mix_mul.data_type = 'RGBA'
-mix_mul.blend_type = 'MULTIPLY'
-mix_mul.inputs["Factor"].default_value = 1.0
+inv_mortar = wn2.new("ShaderNodeMath")
+inv_mortar.operation = 'SUBTRACT'
+inv_mortar.inputs[0].default_value = 1.0
+mul_lit = wn2.new("ShaderNodeMath")
+mul_lit.operation = 'MULTIPLY'
 
 wl2.new(comb_w.outputs["Vector"], brick.inputs["Vector"])
-wl2.new(comb_w.outputs["Vector"], noise.inputs["Vector"])
-wl2.new(noise.outputs["Fac"], nramp.inputs["Fac"])
-wl2.new(brick.outputs["Color"], mix_mul.inputs["A"])
-wl2.new(nramp.outputs["Color"], mix_mul.inputs["B"])
-wl2.new(mix_mul.outputs["Result"], em.inputs["Color"])
-em.inputs["Strength"].default_value = 7.5
-wl2.new(em.outputs["Emission"], mo.inputs["Surface"])
+wl2.new(comb_w.outputs["Vector"], mapping_v.inputs["Vector"])
+wl2.new(mapping_v.outputs["Vector"], vor.inputs["Vector"])
+wl2.new(vor.outputs["Color"], sep_c.inputs["Color"])
+wl2.new(sep_c.outputs["Red"], vramp.inputs["Fac"])
+wl2.new(brick.outputs["Fac"], inv_mortar.inputs[1])
+wl2.new(inv_mortar.outputs["Value"], mul_lit.inputs[0])
+wl2.new(vramp.outputs["Color"], mul_lit.inputs[1])
 
-mat_beacon = bpy.data.materials.new("RoofBeaconV2")
+wl2.new(brick.outputs["Color"], em.inputs["Color"])
+wl2.new(mul_lit.outputs["Value"], mix_sh.inputs["Fac"])
+wl2.new(dark_glass.outputs["BSDF"], mix_sh.inputs[1])
+wl2.new(em.outputs["Emission"], mix_sh.inputs[2])
+wl2.new(mix_sh.outputs["Shader"], mo.inputs["Surface"])
+
+mat_beacon = bpy.data.materials.new("RoofBeaconV3")
 mat_beacon.use_nodes = True
 bn2 = mat_beacon.node_tree.nodes; bl2 = mat_beacon.node_tree.links; bn2.clear()
 bo2 = bn2.new("ShaderNodeOutputMaterial")
 be2 = bn2.new("ShaderNodeEmission")
-be2.inputs["Color"].default_value = (1.0, 0.24, 0.09, 1.0)
-be2.inputs["Strength"].default_value = 16.0
+be2.inputs["Color"].default_value = (1.0, 0.22, 0.08, 1.0)
+be2.inputs["Strength"].default_value = 8.0
 bl2.new(be2.outputs["Emission"], bo2.inputs["Surface"])
 
-# === PROCEDURAL SETBACK CITY SKYLINE (Properly scaled to show full skyline & twilight sky!) ===
-city_col = bpy.data.collections.new("ProceduralCityV2")
+# === GROUNDED CITY FLOOR + FOREGROUND ROOFTOP PARAPET ===
+mat_ground = bpy.data.materials.new("TwilightGroundV3")
+mat_ground.use_nodes = True
+gbsdf = mat_ground.node_tree.nodes.get("Principled BSDF")
+gbsdf.inputs["Base Color"].default_value = (0.025, 0.030, 0.048, 1.0)
+gbsdf.inputs["Roughness"].default_value = 0.65
+
+bpy.ops.mesh.primitive_plane_add(size=120.0, location=(0.0, 22.0, -4.2))
+ground = bpy.context.active_object
+ground.data.materials.append(mat_ground)
+
+mat_parapet = bpy.data.materials.new("ParapetStoneV3")
+mat_parapet.use_nodes = True
+pbsdf = mat_parapet.node_tree.nodes.get("Principled BSDF")
+pbsdf.inputs["Base Color"].default_value = (0.055, 0.048, 0.052, 1.0)
+pbsdf.inputs["Roughness"].default_value = 0.72
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 3.2, -2.55))
+parapet = bpy.context.active_object
+parapet.scale = (16.0, 0.6, 2.2)
+parapet.data.materials.append(mat_parapet)
+
+# === PROCEDURAL SETBACK CITY SKYLINE ===
+city_col = bpy.data.collections.new("ProceduralCityV3")
 scene.collection.children.link(city_col)
 
 for i in range(60):
     row = i // 15
     col_idx = i % 15
-    bx = (col_idx - 7.0) * 2.55 + rng.uniform(-0.6, 0.6)
-    by = 16.0 + row * 5.2 + rng.uniform(-1.0, 1.0)
-    # Iconic asymmetric skyline silhouette: taller clusters left & right, slightly open dusk sky behind portrait head!
-    edge_boost = min(1.0, abs(bx) / 7.0) * 4.5
-    bh = 2.6 + rng.uniform(1.2, 5.4) + edge_boost
+    bx = (col_idx - 7.0) * 2.55 + rng.uniform(-0.55, 0.55)
+    by = 16.5 + row * 5.2 + rng.uniform(-1.0, 1.0)
+    edge_boost = min(1.0, abs(bx) / 6.5) * 4.8
+    bh = 2.4 + rng.uniform(1.0, 4.6) + edge_boost
     bw = rng.uniform(1.3, 2.2)
     bd = rng.uniform(1.3, 2.2)
     base_z = -4.2
@@ -191,7 +241,7 @@ for i in range(60):
     city_col.objects.link(obj)
 
     top_z = base_z + bh
-    if rng.random() < 0.55:
+    if rng.random() < 0.58:
         sh = rng.uniform(0.9, 2.1)
         sm = bpy.data.meshes.new(f"Setback_{i}")
         bm_s = bmesh.new()
@@ -215,18 +265,18 @@ for i in range(60):
     wobj.data.materials.append(mat_win)
     city_col.objects.link(wobj)
 
-    if top_z > 1.5 and rng.random() < 0.5:
+    if top_z > 1.2 and rng.random() < 0.5:
         sp_h = rng.uniform(1.0, 2.2)
         sm3 = bpy.data.meshes.new(f"Spire_{i}")
         bm3 = bmesh.new()
-        bmesh.ops.create_cone(bm3, cap_ends=True, segments=6, radius1=0.05, radius2=0.008, depth=sp_h)
+        bmesh.ops.create_cone(bm3, cap_ends=True, segments=6, radius1=0.045, radius2=0.008, depth=sp_h)
         bm3.to_mesh(sm3); bm3.free()
         so3 = bpy.data.objects.new(f"Spire_{i}", sm3)
         so3.location = (bx, by, top_z + sp_h * 0.5)
         so3.data.materials.append(mat_bldg)
         city_col.objects.link(so3)
 
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.075, location=(bx, by, top_z + sp_h))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.065, location=(bx, by, top_z + sp_h))
         bcn = bpy.context.active_object
         bcn.data.materials.append(mat_beacon)
 
@@ -240,13 +290,13 @@ def add_area_light(name, loc, rot_deg, energy, color, size):
     scene.collection.objects.link(lo)
     return lo
 
-add_area_light("WarmKey", (-4.5, -4.0, 3.4), (62, 0, -42), 340, (1.0, 0.74, 0.46), 3.0)
-add_area_light("CoolFill", (5.0, -3.0, 2.4), (70, 0, 48), 95, (0.56, 0.76, 1.0), 4.5)
-add_area_light("RimLight", (1.2, 4.5, 4.0), (115, 0, 165), 420, (1.0, 0.54, 0.22), 2.8)
+add_area_light("WarmKey", (-4.5, -4.2, 3.2), (64, 0, -42), 290, (1.0, 0.72, 0.44), 3.2)
+add_area_light("CoolFill", (5.2, -3.2, 2.4), (70, 0, 48), 85, (0.50, 0.72, 1.0), 4.5)
+add_area_light("RimLight", (1.2, 4.2, 3.8), (115, 0, 165), 360, (1.0, 0.48, 0.18), 2.8)
 
-# === BLENDER 5.0.1 GREASE PENCIL v3 (SMOOTH CATMULL-ROM CURVES + 65 FINE HAIR STRANDS) ===
-gp_data = bpy.data.grease_pencils.new("CharcoalPortraitGP3_V2")
-gp_obj = bpy.data.objects.new("CharcoalPortraitGP3_V2", gp_data)
+# === BLENDER 5.0.1 GREASE PENCIL v3 ===
+gp_data = bpy.data.grease_pencils.new("CharcoalPortraitGP3_V3")
+gp_obj = bpy.data.objects.new("CharcoalPortraitGP3_V3", gp_data)
 scene.collection.objects.link(gp_obj)
 
 def make_gp_mat(name, stroke_rgba, fill_rgba=None, show_stroke=True):
@@ -263,13 +313,16 @@ def make_gp_mat(name, stroke_rgba, fill_rgba=None, show_stroke=True):
     gp_data.materials.append(mat)
     return len(gp_data.materials) - 1
 
-idx_ink = make_gp_mat("GP_CharcoalInk", (0.032, 0.025, 0.022, 1.0))
-idx_paper_fill = make_gp_mat("GP_CreamSilhouette", (0.04, 0.032, 0.028, 0.0), (0.94, 0.89, 0.81, 0.98), show_stroke=False)
-idx_hair_dark = make_gp_mat("GP_HairDark", (0.045, 0.036, 0.030, 0.92))
-idx_hair_mid = make_gp_mat("GP_HairMid", (0.11, 0.085, 0.068, 0.82))
-idx_hair_warm = make_gp_mat("GP_HairWarm", (0.24, 0.14, 0.08, 0.78))
-idx_poppy = make_gp_mat("GP_PoppyVermilion", (0.15, 0.05, 0.025, 0.90), (0.96, 0.34, 0.12, 0.88))
-idx_poppy_center = make_gp_mat("GP_PoppyCenter", (0.04, 0.03, 0.02, 1.0), (0.06, 0.04, 0.03, 1.0))
+idx_ink = make_gp_mat("GP_CharcoalInk", (0.025, 0.020, 0.018, 1.0))
+idx_skin_fill = make_gp_mat("GP_CreamSkinOpaque", (0.0, 0.0, 0.0, 0.0), (0.94, 0.87, 0.77, 1.0), show_stroke=False)
+idx_sweater_fill = make_gp_mat("GP_SweaterCharcoal", (0.025, 0.020, 0.018, 1.0), (0.14, 0.125, 0.135, 1.0), show_stroke=True)
+idx_hair_mass = make_gp_mat("GP_HairCrownMass", (0.03, 0.022, 0.018, 0.0), (0.065, 0.050, 0.044, 1.0), show_stroke=False)
+idx_hair_dark = make_gp_mat("GP_HairDark", (0.035, 0.026, 0.022, 0.96))
+idx_hair_mid = make_gp_mat("GP_HairMid", (0.10, 0.072, 0.055, 0.88))
+idx_hair_warm = make_gp_mat("GP_HairWarm", (0.34, 0.17, 0.08, 0.85))
+idx_poppy_outer = make_gp_mat("GP_PoppyVermilion", (0.12, 0.035, 0.02, 0.95), (0.90, 0.25, 0.08, 0.96))
+idx_poppy_inner = make_gp_mat("GP_PoppyTangerine", (0.14, 0.045, 0.02, 0.90), (0.98, 0.42, 0.13, 0.94))
+idx_poppy_center = make_gp_mat("GP_PoppyCenter", (0.03, 0.02, 0.015, 1.0), (0.05, 0.035, 0.025, 1.0))
 
 def write_gp_frame(layer, frame_num, strokes_spec):
     frame = layer.frames.new(frame_num)
@@ -296,7 +349,7 @@ def write_gp_frame(layer, frame_num, strokes_spec):
     for s_idx, spec in enumerate(strokes_spec):
         pts = spec["pts"]
         r_base = spec.get("radius", 0.012)
-        op_val = spec.get("opacity", 0.95)
+        op_val = spec.get("opacity", 1.0)
         taper = spec.get("taper", True)
         mat_attr.data[s_idx].value = spec.get("mat", 0)
         cyc_attr.data[s_idx].value = spec.get("cyclic", False)
@@ -312,178 +365,195 @@ def write_gp_frame(layer, frame_num, strokes_spec):
 def p2d(px, py, depth_y=0.0):
     return ((px - 640.0) / 250.0, depth_y, (480.0 - py) / 250.0 + 0.55)
 
-# Layer 1: Silky Catmull-Rom Cream Paper Silhouette Backing (no stroke border—clean organic form!)
 layer_base = gp_data.layers.new("PortraitBase")
 layer_base.use_lights = True
-sil_ctrl = [
-    (590, 315), (566, 360), (562, 396), (566, 415), (544, 464), (567, 477),
-    (564, 492), (574, 498), (567, 507), (574, 535), (588, 554), (608, 608),
-    (612, 654), (540, 708), (445, 765), (390, 960), (930, 960), (885, 775),
-    (790, 700), (728, 646), (748, 560), (788, 465), (792, 345), (735, 260), (645, 262)
-]
-sil_smooth = [p2d(x, y, 0.05) for x, y in catmull_rom(sil_ctrl, steps=6, closed=True)]
-write_gp_frame(layer_base, 1, [{"pts": sil_smooth, "radius": 0.008, "mat": idx_paper_fill, "cyclic": True, "taper": False}])
 
-# Layer 2: Smooth Subdivided Charcoal Linework + 65 Fine Billowing Hair Strands (Behind Ear/Temple!)
+skin_ctrl = [
+    (592, 322), (568, 362), (563, 396), (567, 415), (546, 462), (568, 476),
+    (565, 491), (575, 497), (568, 506), (575, 534), (590, 552), (612, 598),
+    (616, 650), (656, 692), (710, 686), (734, 642), (748, 558), (784, 465),
+    (788, 348), (734, 266), (644, 268)
+]
+skin_smooth = [p2d(x, y, 0.05) for x, y in catmull_rom(skin_ctrl, steps=6, closed=True)]
+
+sweater_ctrl = [
+    (614, 646), (546, 698), (442, 760), (378, 865), (345, 1180),
+    (965, 1180), (930, 860), (870, 762), (790, 694), (732, 642),
+    (706, 686), (656, 692)
+]
+sweater_smooth = [p2d(x, y, 0.02) for x, y in catmull_rom(sweater_ctrl, steps=6, closed=True)]
+
+hair_mass_ctrl = [
+    (586, 336), (602, 294), (642, 264), (702, 256), (758, 276), (794, 336),
+    (808, 424), (798, 518), (756, 568), (718, 528), (694, 462), (674, 392),
+    (646, 346), (610, 334)
+]
+hair_mass_smooth = [p2d(x, y, 0.01) for x, y in catmull_rom(hair_mass_ctrl, steps=6, closed=True)]
+
+write_gp_frame(layer_base, 1, [
+    {"pts": skin_smooth, "radius": 0.008, "mat": idx_skin_fill, "cyclic": True, "taper": False, "opacity": 1.0},
+    {"pts": sweater_smooth, "radius": 0.014, "mat": idx_sweater_fill, "cyclic": True, "taper": False, "opacity": 1.0},
+    {"pts": hair_mass_smooth, "radius": 0.008, "mat": idx_hair_mass, "cyclic": True, "taper": False, "opacity": 1.0},
+])
+
 layer_anim = gp_data.layers.new("AnimatedCharcoal")
 layer_anim.use_lights = True
 
 face_ctrl = [
-    (592, 316), (572, 355), (563, 392), (567, 414), (553, 444), (544, 464), (554, 474),
-    (567, 477), (564, 492), (574, 498), (567, 506), (576, 518), (573, 535), (588, 554),
-    (628, 560), (674, 538), (694, 490)
+    (592, 322), (572, 358), (563, 394), (567, 415), (554, 444), (546, 462), (555, 472),
+    (568, 476), (565, 491), (575, 497), (568, 506), (576, 518), (574, 534), (590, 552),
+    (630, 558), (674, 536), (694, 488)
 ]
 face_smooth = [p2d(x, y, -0.02) for x, y in catmull_rom(face_ctrl, steps=5)]
-brow_smooth = [p2d(x, y, -0.02) for x, y in catmull_rom([(574, 398), (596, 390), (620, 394), (636, 401)], steps=5)]
-eye_open_top = [p2d(x, y, -0.02) for x, y in catmull_rom([(582, 421), (596, 415), (612, 417), (622, 423)], steps=5)]
-eye_closed = [p2d(x, y, -0.02) for x, y in catmull_rom([(581, 423), (596, 427), (612, 426), (622, 423)], steps=5)]
-mouth_smooth = [p2d(x, y, -0.02) for x, y in catmull_rom([(571, 498), (586, 499), (598, 495)], steps=4)]
-neck_l = [p2d(x, y, -0.02) for x, y in catmull_rom([(604, 558), (612, 608), (612, 654)], steps=5)]
-sh_l = [p2d(x, y, -0.02) for x, y in catmull_rom([(612, 654), (550, 702), (455, 760), (402, 850), (382, 960)], steps=6)]
-sh_r = [p2d(x, y, -0.02) for x, y in catmull_rom([(728, 646), (792, 704), (874, 772), (918, 870), (940, 960)], steps=6)]
-collar_1 = [p2d(x, y, -0.02) for x, y in catmull_rom([(605, 656), (648, 694), (705, 688), (736, 650)], steps=5)]
-collar_2 = [p2d(x, y, -0.02) for x, y in catmull_rom([(598, 668), (648, 708), (708, 701), (744, 662)], steps=5)]
-crown_outline = [p2d(x, y, -0.02) for x, y in catmull_rom([(592, 316), (632, 268), (700, 254), (762, 278), (795, 345), (812, 455)], steps=6)]
+brow_smooth = [p2d(x, y, -0.02) for x, y in catmull_rom([(575, 400), (596, 392), (620, 396), (636, 403)], steps=5)]
+eye_open_top = [p2d(x, y, -0.02) for x, y in catmull_rom([(583, 422), (597, 416), (612, 418), (622, 424)], steps=5)]
+eye_closed = [p2d(x, y, -0.02) for x, y in catmull_rom([(582, 424), (597, 428), (612, 427), (622, 424)], steps=5)]
+mouth_smooth = [p2d(x, y, -0.02) for x, y in catmull_rom([(572, 497), (586, 498), (598, 494)], steps=4)]
+neck_l = [p2d(x, y, -0.02) for x, y in catmull_rom([(606, 556), (614, 602), (614, 646)], steps=5)]
+collar_1 = [p2d(x, y, -0.025) for x, y in catmull_rom([(606, 650), (654, 694), (710, 688), (738, 646)], steps=5)]
+collar_2 = [p2d(x, y, -0.025) for x, y in catmull_rom([(598, 664), (654, 710), (714, 703), (746, 658)], steps=5)]
+hairline_front = [p2d(x, y, -0.02) for x, y in catmull_rom([(586, 336), (614, 334), (648, 352), (674, 396), (692, 456)], steps=5)]
 
-for fnum in range(1, 193, 3):  # 64 hand-drawn frames at 8fps
+for fnum in range(1, 193, 3):
     t = (fnum - 1) / 191.0
-    wind = 0.2 + 0.8 * (0.5 - 0.5 * math.cos(t * math.pi * 1.35))
+    wind = 0.22 + 0.78 * (0.5 - 0.5 * math.cos(t * math.pi * 1.35))
     is_blink = (72 <= fnum <= 81) or (150 <= fnum <= 156)
 
     strokes = [
-        {"pts": face_smooth, "radius": 0.012, "mat": idx_ink},
-        {"pts": brow_smooth, "radius": 0.011, "mat": idx_ink},
-        {"pts": mouth_smooth, "radius": 0.008, "mat": idx_ink},
-        {"pts": neck_l, "radius": 0.010, "mat": idx_ink},
-        {"pts": sh_l, "radius": 0.014, "mat": idx_ink},
-        {"pts": sh_r, "radius": 0.014, "mat": idx_ink},
-        {"pts": collar_1, "radius": 0.010, "mat": idx_ink},
-        {"pts": collar_2, "radius": 0.008, "mat": idx_ink},
-        {"pts": crown_outline, "radius": 0.012, "mat": idx_ink},
+        {"pts": face_smooth, "radius": 0.012, "mat": idx_ink, "opacity": 1.0},
+        {"pts": brow_smooth, "radius": 0.011, "mat": idx_ink, "opacity": 1.0},
+        {"pts": mouth_smooth, "radius": 0.008, "mat": idx_ink, "opacity": 1.0},
+        {"pts": neck_l, "radius": 0.010, "mat": idx_ink, "opacity": 1.0},
+        {"pts": collar_1, "radius": 0.010, "mat": idx_ink, "opacity": 1.0},
+        {"pts": collar_2, "radius": 0.008, "mat": idx_ink, "opacity": 1.0},
+        {"pts": hairline_front, "radius": 0.011, "mat": idx_hair_dark, "opacity": 0.95},
     ]
     if is_blink:
-        strokes.append({"pts": eye_closed, "radius": 0.011, "mat": idx_ink})
+        strokes.append({"pts": eye_closed, "radius": 0.011, "mat": idx_ink, "opacity": 1.0})
     else:
-        strokes.append({"pts": eye_open_top, "radius": 0.010, "mat": idx_ink})
-        # Smooth pupil dot
-        p_pts = [p2d(592 + math.cos(a) * 5.5, 422 + math.sin(a) * 4.5, -0.025) for a in [k * math.tau / 10 for k in range(11)]]
-        strokes.append({"pts": p_pts, "radius": 0.010, "mat": idx_ink, "cyclic": True, "taper": False})
+        strokes.append({"pts": eye_open_top, "radius": 0.010, "mat": idx_ink, "opacity": 1.0})
+        p_pts = [p2d(593 + math.cos(a) * 5.2, 423 + math.sin(a) * 4.4, -0.025) for a in [k * math.tau / 10 for k in range(11)]]
+        strokes.append({"pts": p_pts, "radius": 0.010, "mat": idx_ink, "cyclic": True, "taper": False, "opacity": 1.0})
 
-    # 65 fine organic charcoal hair strands sweeping gracefully BEHIND temple/ear!
-    for i in range(65):
-        f = i / 64.0
-        # Start along crown from temple (648, 308) arching back to nape (775, 340) — leaves cheek & profile 100% clean!
-        sx = 636 + f * 142
-        sy = 316 - math.sin(f * math.pi) * 56 + (f * f) * 26
-        dy_strand = -0.015 + f * 0.14
-        phase = f * 3.1 + (i % 7) * 0.25
-        sway1 = math.sin(t * math.tau * 1.1 + phase) * (8.0 + 16.0 * wind)
-        sway2 = math.sin(t * math.tau * 1.1 + phase - 0.8) * (20.0 + 36.0 * wind)
-        lift = wind * (12.0 + 28.0 * f)
+    for i in range(75):
+        f = i / 74.0
+        sx = 602 + f * 182
+        sy = 330 - math.sin(f * math.pi) * 68 + (f * f) * 18
+        dy_strand = -0.02 + f * 0.10
+        phase = f * 3.4 + (i % 7) * 0.28
+        sway1 = math.sin(t * math.tau * 1.1 + phase) * (9.0 + 18.0 * wind)
+        sway2 = math.sin(t * math.tau * 1.1 + phase - 0.8) * (22.0 + 40.0 * wind)
+        lift = wind * (14.0 + 32.0 * f)
         ctrl = [
             (sx, sy),
-            (sx + 26 + f * 22 + sway1 * 0.35, sy + 95 + f * 20 - lift * 0.2),
-            (sx + 56 + f * 48 + sway1, sy + 215 + f * 28 - lift * 0.6),
-            (sx + 88 + f * 78 + sway2, sy + 340 + f * 42 - lift),
+            (sx + 32 + f * 26 + sway1 * 0.35, sy + 92 + f * 22 - lift * 0.2),
+            (sx + 68 + f * 52 + sway1, sy + 210 + f * 30 - lift * 0.6),
+            (sx + 106 + f * 84 + sway2, sy + 335 + f * 44 - lift),
         ]
         smooth_h = [p2d(x, y, dy_strand + (k / 24.0) * 0.08) for k, (x, y) in enumerate(catmull_rom(ctrl, steps=6))]
-        if t > 0.55 and i % 4 == 0:
+        if i % 5 == 0:
             m_idx = idx_hair_warm
         elif i % 3 == 0:
             m_idx = idx_hair_mid
         else:
             m_idx = idx_hair_dark
-        r_strand = 0.0055 + (i % 4) * 0.0014
-        strokes.append({"pts": smooth_h, "radius": r_strand, "mat": m_idx, "opacity": 0.82})
+        r_strand = 0.0055 + (i % 4) * 0.0015
+        strokes.append({"pts": smooth_h, "radius": r_strand, "mat": m_idx, "opacity": 0.90})
 
     write_gp_frame(layer_anim, fnum, strokes)
 
-# Layer 3: Foreground 2.5D Botanical Poppies (Framed cleanly on lower-left and lower-right!)
 layer_poppies = gp_data.layers.new("ForegroundPoppies")
 layer_poppies.use_lights = True
-floral_strokes = []
 poppy_specs = [
-    (1010, 680, 1.15, -1.2), (1120, 610, 1.30, -1.45), (920, 745, 0.90, -1.05),
-    (210, 690, 1.20, -1.25), (105, 605, 1.05, -1.50), (310, 755, 0.88, -1.08),
+    (1025, 695, 1.25, -1.20), (1145, 620, 1.38, -1.48), (930, 765, 0.95, -1.05),
+    (200, 705, 1.28, -1.25), (95, 615, 1.15, -1.52), (305, 775, 0.92, -1.08),
 ]
-for fx, fy, sc, depth in poppy_specs:
-    stem = [p2d(x, y, depth) for x, y in catmull_rom([(fx - 8, fy + 320 * sc), (fx + 14, fy + 150 * sc), (fx, fy)], steps=6)]
-    floral_strokes.append({"pts": stem, "radius": 0.011 * sc, "mat": idx_ink})
-    for p in range(5):
-        ang = (p / 5.0) * math.tau + 0.3
-        r_p = 46 * sc
-        ppts = []
-        for k in range(11):
-            u = (k / 10.0) * math.pi
-            rl = math.sin(u) * r_p
-            sp = (k / 10.0 - 0.5) * 0.92
-            ppts.append(p2d(fx + math.cos(ang + sp) * rl, fy + math.sin(ang + sp) * rl, depth - 0.02))
-        floral_strokes.append({"pts": ppts, "radius": 0.009 * sc, "mat": idx_poppy, "cyclic": True})
-    c_pts = [p2d(fx + math.cos(a) * 10 * sc, fy + math.sin(a) * 10 * sc, depth - 0.04) for a in [k * math.tau / 10 for k in range(11)]]
-    floral_strokes.append({"pts": c_pts, "radius": 0.008 * sc, "mat": idx_poppy_center, "cyclic": True, "taper": False})
+for fnum in range(1, 193, 6):
+    t = (fnum - 1) / 191.0
+    floral_strokes = []
+    for idx_p, (fx, fy, sc, depth) in enumerate(poppy_specs):
+        sway = math.sin(t * math.tau * 1.0 + idx_p * 1.1) * 14.0 * sc
+        hx, hy = fx + sway, fy + abs(sway) * 0.15
+        stem = [p2d(x, y, depth) for x, y in catmull_rom([(fx - 6, fy + 380 * sc), (fx + 10 + sway * 0.45, fy + 180 * sc), (hx, hy)], steps=6)]
+        floral_strokes.append({"pts": stem, "radius": 0.011 * sc, "mat": idx_ink, "opacity": 0.95})
+        for p in range(5):
+            ang = (p / 5.0) * math.tau + 0.25 + idx_p * 0.4
+            r_p = 54 * sc
+            ppts = []
+            for k in range(13):
+                u = (k / 12.0) * math.pi
+                rl = (math.sin(u) ** 0.72) * r_p
+                sp = (k / 12.0 - 0.5) * 1.38
+                ppts.append(p2d(hx + math.cos(ang + sp) * rl, hy + math.sin(ang + sp) * rl, depth - 0.02))
+            mat_p = idx_poppy_outer if p % 2 == 0 else idx_poppy_inner
+            floral_strokes.append({"pts": ppts, "radius": 0.008 * sc, "mat": mat_p, "cyclic": True, "opacity": 0.96})
+        c_pts = [p2d(hx + math.cos(a) * 13 * sc, hy + math.sin(a) * 13 * sc, depth - 0.04) for a in [k * math.tau / 10 for k in range(11)]]
+        floral_strokes.append({"pts": c_pts, "radius": 0.008 * sc, "mat": idx_poppy_center, "cyclic": True, "taper": False, "opacity": 1.0})
+    write_gp_frame(layer_poppies, fnum, floral_strokes)
 
-write_gp_frame(layer_poppies, 1, floral_strokes)
-
-# Subtle 8fps GP3 Charcoal Boil
 try:
     mod_noise = gp_obj.modifiers.new("CharcoalBoil", 'GREASE_PENCIL_NOISE')
-    mod_noise.factor = 0.018
-    mod_noise.factor_thickness = 0.16
+    mod_noise.factor = 0.015
+    mod_noise.factor_thickness = 0.14
     mod_noise.use_random = True
     mod_noise.step = 3
 except Exception as e:
     print(f"[WARN] GP_NOISE note: {e}", flush=True)
 
-# === FOREGROUND 3D EMISSIVE BOKEH ORBS (Out of focus at Y = -3.6 to -4.8m for lush warm optical bokeh!) ===
 bokeh_mats = []
-for col in [(1.0, 0.48, 0.14, 1.0), (0.98, 0.24, 0.10, 1.0), (1.0, 0.76, 0.30, 1.0)]:
-    m = bpy.data.materials.new("BokehOrbV2")
+for col in [(1.0, 0.34, 0.09, 1.0), (1.0, 0.56, 0.16, 1.0), (1.0, 0.76, 0.30, 1.0)]:
+    m = bpy.data.materials.new("BokehOrbV3")
     m.use_nodes = True
     mn = m.node_tree.nodes; ml = m.node_tree.links; mn.clear()
     mo = mn.new("ShaderNodeOutputMaterial")
+    mix_b = mn.new("ShaderNodeMixShader")
+    mix_b.inputs["Fac"].default_value = 0.38
+    tr = mn.new("ShaderNodeBsdfTransparent")
     em = mn.new("ShaderNodeEmission")
     em.inputs["Color"].default_value = col
-    em.inputs["Strength"].default_value = 6.5
-    ml.new(em.outputs["Emission"], mo.inputs["Surface"])
+    em.inputs["Strength"].default_value = 2.6
+    ml.new(tr.outputs["BSDF"], mix_b.inputs[1])
+    ml.new(em.outputs["Emission"], mix_b.inputs[2])
+    ml.new(mix_b.outputs["Shader"], mo.inputs["Surface"])
     bokeh_mats.append(m)
 
-for i in range(28):
-    bx = rng.uniform(-3.6, 3.6)
-    if abs(bx) < 0.9:
-        bx += 1.4 if bx >= 0 else -1.4
-    bz = rng.uniform(-0.8, 2.8)
-    by = rng.uniform(-4.8, -3.1)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=rng.uniform(0.035, 0.08), location=(bx, by, bz))
+for i in range(26):
+    bx = rng.uniform(-2.6, 2.6)
+    if abs(bx) < 0.75:
+        bx += 1.05 if bx >= 0 else -1.05
+    bz = rng.uniform(-0.7, 2.3)
+    by = rng.uniform(-5.5, -4.3)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=rng.uniform(0.022, 0.048), location=(bx, by, bz))
     orb = bpy.context.active_object
     orb.data.materials.append(bokeh_mats[i % len(bokeh_mats)])
     orb.keyframe_insert(data_path="location", frame=1)
-    orb.location.z += rng.uniform(0.45, 0.95)
-    orb.location.x += rng.uniform(-0.35, 0.35)
+    orb.location.z += rng.uniform(0.35, 0.75)
+    orb.location.x += rng.uniform(-0.25, 0.25)
     orb.keyframe_insert(data_path="location", frame=192)
 
-# === CINEMATIC 42mm MEDIUM-WIDE CAMERA (Full Portrait + Poppies + Dusk City Skyline + Twilight Sky!) ===
-cam_data = bpy.data.cameras.new("CinemaCamV2")
+cam_data = bpy.data.cameras.new("CinemaCamV3")
 cam_data.lens = 42.0
 cam_data.dof.use_dof = True
 cam_data.dof.focus_distance = 7.8
-cam_data.dof.aperture_fstop = 1.6
-cam_obj = bpy.data.objects.new("CinemaCamV2", cam_data)
+cam_data.dof.aperture_fstop = 0.75
+cam_data.dof.aperture_blades = 7
+cam_obj = bpy.data.objects.new("CinemaCamV3", cam_data)
 scene.collection.objects.link(cam_obj)
 scene.camera = cam_obj
 
-cam_obj.location = (-0.55, -7.8, 0.55)
-cam_obj.rotation_euler = (math.radians(89.2), 0.0, math.radians(-3.8))
+cam_obj.location = (-0.52, -7.8, 0.52)
+cam_obj.rotation_euler = (math.radians(89.5), 0.0, math.radians(-3.5))
 cam_obj.keyframe_insert(data_path="location", frame=1)
 cam_obj.keyframe_insert(data_path="rotation_euler", frame=1)
 cam_data.dof.keyframe_insert(data_path="focus_distance", frame=1)
 
-cam_obj.location = (0.48, -6.7, 0.68)
-cam_obj.rotation_euler = (math.radians(90.0), 0.0, math.radians(3.4))
+cam_obj.location = (0.45, -6.7, 0.65)
+cam_obj.rotation_euler = (math.radians(90.2), 0.0, math.radians(3.1))
 cam_data.dof.focus_distance = 6.7
 cam_obj.keyframe_insert(data_path="location", frame=192)
 cam_obj.keyframe_insert(data_path="rotation_euler", frame=192)
 cam_data.dof.keyframe_insert(data_path="focus_distance", frame=192)
 
-print(f"[BLENDER GH V2 SHARD] Rendering frames {start_f}..{end_f} -> {out_prefix}", flush=True)
+print(f"[BLENDER GH V3 SHARD] Rendering frames {start_f}..{end_f} -> {out_prefix}", flush=True)
 bpy.ops.render.render(animation=True)
-print(f"[BLENDER GH V2 SHARD] Done frames {start_f}..{end_f}!", flush=True)
+print(f"[BLENDER GH V3 SHARD] Done frames {start_f}..{end_f}!", flush=True)
