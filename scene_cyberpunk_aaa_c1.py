@@ -549,7 +549,7 @@ scene.collection.children.link(street_col)
 
 
 # === 4B. REAL 3D-SCANNED CC0 GLB IMPORTER (AUTO-GROUNDING + NOIR WET-SHADER GRADE) ===
-GLB_DIR = os.path.join(ASSET_DIR, "glb")
+GLB_DIR = "/tmp/cc0_assets/glb"
 
 def import_glb_asset(col, name, filename, loc, target_height, yaw_deg=0.0, darken=1.0, coat_weight=0.20):
     fpath = os.path.join(GLB_DIR, filename)
