@@ -1,0 +1,108 @@
+name: Render Blender 5.0.1 GP3 City (8-Shard Matrix)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render-shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender 5.0.1 & Runtime Libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libglu1-mesa libsm6 libice6 libxkbcommon0 xz-utils
+          mkdir -p /tmp/blender
+          curl -L --fail -sS -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz"
+          tar -xf /tmp/blender.tar.xz -C /tmp/blender
+          echo "BLENDER_BIN=$(ls /tmp/blender/blender-*/blender | head -n 1)" >> $GITHUB_ENV
+
+      - name: Render 24-Frame Shard (1280x960 Cycles + GP3 + Mist Pass)
+        env:
+          SHARD_IDX: ${{ matrix.shard }}
+        run: |
+          START=$((SHARD_IDX * 24 + 1))
+          END=$((START + 23))
+          echo "Rendering shard $SHARD_IDX: frames $START..$END"
+          mkdir -p frames
+          "$BLENDER_BIN" --background --python-exit-code 1 --python scene_gp3_city_c3.py -- --start "$START" --end "$END" --out "$PWD/frames/frame_"
+
+      - name: Upload Frame Shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-shard-${{ matrix.shard }}
+          path: frames/*.png
+          retention-days: 3
+
+  stitch-and-release:
+    needs: render-shard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All 8 Frame Shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-shard-*
+          path: frames
+          merge-multiple: true
+
+      - name: Synthesize Ambient Audio & Encode H.264 CRF 18 MP4
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python3 - << 'PYEOF'
+          import math, wave, struct
+          sr, duration = 48000, 8.0
+          n = int(duration * sr)
+          chords = [
+              (0.0, 4.0, [220.0, 261.63, 329.63, 392.0, 493.88]),
+              (4.0, 8.0, [174.61, 220.0, 261.63, 329.63, 392.0]),
+          ]
+          with wave.open("dusk_score.wav", "wb") as wf:
+              wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(sr)
+              buf = bytearray()
+              for i in range(n):
+                  t = i / sr
+                  env = min(1.0, t / 1.2) * min(1.0, (duration - t) / 1.4)
+                  lv = rv = 0.0
+                  for t0_c, t1_c, freqs in chords:
+                      if t0_c <= t <= t1_c + 0.8:
+                          cw = min(1.0, max(0.0, (t - t0_c) / 0.8)) * min(1.0, max(0.0, (t1_c + 0.8 - t) / 0.8))
+                          for k, f in enumerate(freqs):
+                              det = 1.0 + (k - 2) * 0.0018
+                              lv += cw * 0.075 * math.sin(2.0 * math.pi * f * t)
+                              rv += cw * 0.075 * math.sin(2.0 * math.pi * f * det * t + 0.35)
+                  buf += struct.pack("<hh", max(-32767, min(32767, int(lv * env * 32767))), max(-32767, min(32767, int(rv * env * 32767))))
+              wf.writeframes(bytes(buf))
+          PYEOF
+          mkdir -p release_assets
+          ffmpeg -y -framerate 24 -i frames/frame_%04d.png -i dusk_score.wav \
+            -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest -movflags +faststart \
+            release_assets/blender_gp3_city_c3_gh.mp4
+          for kf in 0001 0036 0075 0108 0144 0188; do
+            cp "frames/frame_${kf}.png" "release_assets/gp3_c3_f${kf}.png"
+          done
+          ls -lh release_assets/
+
+      - name: Upload Final MP4 & Keyframes Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-gp3-city-c3-final
+          path: release_assets/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="render-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" release_assets/* --title "Blender 5.0.1 GP3 City Render #$GITHUB_RUN_NUMBER" --notes "192 frames @ 24fps, 1280x960, Cycles + OpenImageDenoise + GP3 + Mist Pass + Fog Glow (CRF 18)."
