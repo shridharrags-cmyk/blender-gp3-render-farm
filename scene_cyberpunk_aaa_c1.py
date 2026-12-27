@@ -806,11 +806,11 @@ for side_a in (-1, 1):
     brace.rotation_euler = (0.0, math.radians(side_a * 38.0), 0.0)
 
 # REAL 3D-SCANNED 2-CAR ARTICULATED ELEVATED CYBERPUNK METRO TRAIN!
-add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.8), (22.0, 2.5, 0.76), mat_steel, bevel=0.04)
-add_box(street_col, "ViaductRail", (0.0, 32.30, 12.28), (22.0, 0.12, 0.24), mat_steel, bevel=0.01)
+add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.25), (22.0, 2.5, 0.76), mat_steel, bevel=0.04)
+add_box(street_col, "ViaductRail", (0.0, 32.30, 11.73), (22.0, 0.12, 0.24), mat_steel, bevel=0.01)
 
 train_root = bpy.data.objects.new("CyberMetroConsist", None)
-train_root.location = (-16.0, 33.5, 12.18)
+train_root.location = (-16.0, 33.5, 11.62)
 street_col.objects.link(train_root)
 
 car1 = import_glb_asset(street_col, "MetroCar_Lead", "commuter-electric-train.glb", (3.65, 0.0, 0.0), target_height=2.65, yaw_deg=90.0, darken=0.72, coat_weight=0.45)
@@ -826,7 +826,7 @@ for cx_off in (-3.75, 3.65):
     for wx_off in (-2.2, -0.75, 0.75, 2.2):
         tw = add_box(street_col, f"MetroWinGlow_{cx_off:.1f}_{wx_off:.1f}", (cx_off + wx_off, -1.04, 1.56), (1.02, 0.05, 0.62), mat_win_cyan, bevel=0.0)
         tw.parent = train_root
-    tl = add_light(street_col, f"MetroCabinLight_{cx_off:.1f}", 'AREA', (cx_off, -1.35, 1.55), energy=280.0, color=(0.55, 0.88, 1.0), size=2.4, rot=(math.radians(90), 0, 0))
+    tl = add_light(street_col, f"MetroCabinLight_{cx_off:.1f}", 'AREA', (cx_off, -1.35, 1.55), energy=65.0, color=(0.45, 0.85, 1.0), size=2.4, rot=(math.radians(90), 0, 0))
     tl.parent = train_root
 for hz in (-0.42, 0.42):
     hl = add_box(street_col, f"MetroHeadlight_{hz:.1f}", (7.12, hz, 0.85), (0.08, 0.24, 0.16), mat_win_warm, bevel=0.0)
