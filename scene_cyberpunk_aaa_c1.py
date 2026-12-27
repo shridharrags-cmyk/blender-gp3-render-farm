@@ -321,8 +321,8 @@ mat_shop_teal = make_emissive("ShopTeal", (0.08, 0.92, 0.74, 1.0), 5.8, 3.0)
 mat_win_amber = make_emissive("WinAmber", (1.0, 0.62, 0.22, 1.0), 4.5, 1.8)
 mat_win_warm = make_emissive("WinWarm", (1.0, 0.78, 0.44, 1.0), 3.4, 1.5)
 mat_win_cyan = make_emissive("WinCyan", (0.20, 0.76, 1.0, 1.0), 3.8, 1.6)
-mat_clock_gold = make_emissive("ClockRoseGold", (1.0, 0.66, 0.22, 1.0), 7.8, 3.5)
-mat_portal_glow = make_emissive("PortalCyanGold", (0.45, 0.88, 0.95, 1.0), 7.2, 2.5)
+mat_clock_gold = make_emissive("ClockRoseGold", (1.0, 0.54, 0.14, 1.0), 3.4, 1.4)
+mat_portal_glow = make_emissive("PortalCyanGold", (0.28, 0.72, 0.88, 1.0), 2.4, 1.1)
 
 mat_win_dark = bpy.data.materials.new("WinDarkGlass")
 mat_win_dark.use_nodes = True
@@ -458,43 +458,91 @@ def add_catenary_cable(col, name, p0, p1, sag, mat, radius=0.016):
     co = bpy.data.objects.new(name, cd); co.data.materials.append(mat); col.objects.link(co)
     return co
 
-# === 4. PIL CYBERPUNK BILLBOARDS ===
+def add_uv_quad(col, name, loc, width, height, rot_deg, mat):
+    """Single-quad UV-mapped [0,1]x[0,1] billboard face (zero tiling!)."""
+    me = bpy.data.meshes.new(name)
+    hw, hh = width * 0.5, height * 0.5
+    verts = [(-hw, 0.0, -hh), (hw, 0.0, -hh), (hw, 0.0, hh), (-hw, 0.0, hh)]
+    me.from_pydata(verts, [], [(0, 1, 2, 3)])
+    uv_layer = me.uv_layers.new(name="UVMap")
+    uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    for loop_i, uv in enumerate(uvs):
+        uv_layer.data[loop_i].uv = uv
+    obj = bpy.data.objects.new(name, me)
+    obj.location = loc
+    obj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+    obj.data.materials.append(mat)
+    col.objects.link(obj)
+    return obj
+
+# === 4. PIL CYBERPUNK BILLBOARDS (BOLD VERTICAL MARQUEE TYPOGRAPHY & ART-DECO GRAPHICS) ===
 billboard_mats = []
 try:
-    from PIL import Image, ImageDraw, ImageFilter
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    font_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]
+    font_big = None
+    font_sm = None
+    for fp in font_paths:
+        if os.path.exists(fp):
+            font_big = ImageFont.truetype(fp, 128)
+            font_sm = ImageFont.truetype(fp, 44)
+            break
+    if font_big is None:
+        font_big = ImageFont.load_default()
+        font_sm = ImageFont.load_default()
+
     specs = [
-        ((10, 30, 30), (35, 255, 195), (255, 185, 80)),
-        ((12, 20, 40), (60, 210, 255), (255, 75, 55)),
-        ((38, 12, 12), (255, 85, 55),  (255, 215, 130)),
-        ((10, 26, 36), (50, 235, 255), (110, 255, 185)),
+        ((150, 22, 16), (255, 225, 165), (255, 95, 50), "HOTEL", "GRAND NOIR"),
+        ((10, 42, 38),  (80, 255, 205),  (255, 195, 85), "BLISS", "24H LOUNGE"),
+        ((12, 26, 52),  (110, 225, 255), (255, 85, 65),  "CYBER", "NEON CORP"),
+        ((42, 26, 10),  (255, 200, 90),  (80, 235, 255), "METRO", "ARCADE 99"),
     ]
     os.makedirs("/tmp/billboards", exist_ok=True)
-    for idx_b, (bg, c1, c2) in enumerate(specs):
-        W, H = 512, 1024
+    for idx_b, (bg, c1, c2, vword, sub) in enumerate(specs):
+        W, H = 512, 1280
         im = Image.new("RGB", (W, H), bg)
         dr = ImageDraw.Draw(im)
-        for yy in range(0, H, 12):
-            dr.line([(0, yy), (W, yy)], fill=(bg[0]+8, bg[1]+10, bg[2]+12), width=2)
-        dr.rectangle([20, 20, W-20, H-20], outline=c1, width=10)
-        dr.rectangle([42, 42, W-42, H-42], outline=c2, width=4)
-        dr.ellipse([110, 130, 402, 422], outline=c1, width=12)
-        dr.ellipse([160, 180, 352, 372], outline=c2, width=6)
-        for yy in range(470, 930, 68):
-            dr.rectangle([75, yy, W-75, yy+26], fill=c1 if (yy//68)%2==0 else c2)
-        glow = im.filter(ImageFilter.GaussianBlur(10))
-        im = Image.blend(im, glow, 0.35)
-        fpath = f"/tmp/billboards/bb_{idx_b}.png"
+        # Art Deco outer frame + corner notches
+        dr.rectangle([18, 18, W-18, H-18], outline=c1, width=14)
+        dr.rectangle([40, 40, W-40, H-40], outline=c2, width=5)
+        # Subtle scanlines
+        for yy in range(48, H-48, 16):
+            dr.line([(48, yy), (W-48, yy)], fill=(min(255, bg[0]+12), min(255, bg[1]+14), min(255, bg[2]+16)), width=2)
+        # Top Art Deco emblem
+        dr.ellipse([156, 72, 356, 272], outline=c1, width=10)
+        dr.polygon([(256, 92), (336, 172), (256, 252), (176, 172)], outline=c2, width=7)
+        # Vertical bold stacked letters
+        y_let = 310
+        step_y = 152
+        for ch in vword:
+            bbox = dr.textbbox((0, 0), ch, font=font_big)
+            cw = bbox[2] - bbox[0]
+            dr.text(((W - cw) // 2 + 4, y_let + 4), ch, fill=(10, 10, 15), font=font_big)
+            dr.text(((W - cw) // 2, y_let), ch, fill=c1, font=font_big)
+            y_let += step_y
+        # Bottom subtitle plate
+        dr.rectangle([58, H-155, W-58, H-72], fill=c2)
+        sb = dr.textbbox((0, 0), sub, font=font_sm)
+        sw = sb[2] - sb[0]
+        dr.text(((W - sw) // 2, H-138), sub, fill=(12, 12, 16), font=font_sm)
+        glow = im.filter(ImageFilter.GaussianBlur(8))
+        im = Image.blend(im, glow, 0.28)
+        fpath = f"/tmp/billboards/bb_c3_{idx_b}.png"
         im.save(fpath)
-        m = bpy.data.materials.new(f"BillboardMat_{idx_b}")
+        m = bpy.data.materials.new(f"BillboardMat_C3_{idx_b}")
         m.use_nodes = True
         bn = m.node_tree.nodes; bl = m.node_tree.links; bn.clear()
         bo = bn.new("ShaderNodeOutputMaterial")
-        be = bn.new("ShaderNodeEmission"); be.inputs["Strength"].default_value = 6.2
+        be = bn.new("ShaderNodeEmission"); be.inputs["Strength"].default_value = 3.8
         ti = bn.new("ShaderNodeTexImage"); ti.image = bpy.data.images.load(fpath)
         bl.new(ti.outputs["Color"], be.inputs["Color"]); bl.new(be.outputs["Emission"], bo.inputs["Surface"])
         billboard_mats.append(m)
-except Exception:
-    billboard_mats = [mat_neon_emerald, mat_neon_cyan, mat_neon_coral, mat_neon_gold]
+except Exception as e:
+    print("[WARN] PIL billboard:", e)
+    billboard_mats = [mat_neon_coral, mat_neon_emerald, mat_neon_cyan, mat_neon_gold]
 
 street_col = bpy.data.collections.new("AAA_CyberpunkBoulevard_C2")
 scene.collection.children.link(street_col)
@@ -506,9 +554,10 @@ for side in (-1, 1):
     for by in range(3, 62, 6):
         add_cyl(street_col, f"Bollard_{side}_{by}", (side * 6.1, by, 0.56), 0.075, 0.76, mat_steel, segs=10)
 
-# Flush manhole covers (depth=0.006, Z=0.002 — no hockey puck!)
-for my in (7.5, 20.5, 35.0, 50.0):
-    add_cyl(street_col, f"Manhole_{my}", (-1.45 if int(my) % 2 == 0 else 1.55, my, 0.002), 0.42, 0.006, mat_steel, segs=24)
+# Ultra-flush street manhole grates (0.0015m lip — zero thick shadow!)
+for my in (9.5, 23.0, 38.0, 52.0):
+    mx = -1.65 if int(my) % 2 == 0 else 1.75
+    add_cyl(street_col, f"Manhole_{my}", (mx, my, 0.0005), 0.40, 0.002, mat_steel, segs=24)
 
 # === 6. MULTI-DEPTH NEO-NOIR / CYBERPUNK CANYON WITH GLOWING GLASS ARCADES ===
 neon_palette = [
@@ -566,9 +615,14 @@ for side in (-1, 1):
             add_box(street_col, f"ShopShelf_{side}_{b_idx}_{k}",
                     (xc_front + side * 0.58, by_c, 2.25),
                     (0.24, bay_w - 0.95, 0.08), mat_steel, bevel=0.01)
-            # Fine steel mullion grid + transom
+            # Art Deco arched header spandrels + fine steel mullion grid
+            for sp_dir in (-1, 1):
+                sp = add_box(street_col, f"ArchSpandrel_{side}_{b_idx}_{k}_{sp_dir}",
+                             (xc_front + side * 0.20, by_c + sp_dir * (bay_w * 0.32), 4.18),
+                             (0.24, bay_w * 0.32, 0.52), stone_m, bevel=0.02)
+                sp.rotation_euler = (math.radians(sp_dir * 26.0), 0.0, 0.0)
             add_box(street_col, f"ShopTransom_{side}_{b_idx}_{k}",
-                    (xc_front + side * 0.24, by_c, 3.55),
+                    (xc_front + side * 0.24, by_c, 3.45),
                     (0.10, bay_w - 0.56, 0.10), mat_steel, bevel=0.01)
             for m_off in (-0.28, 0.0, 0.28):
                 add_box(street_col, f"Mullion_{side}_{b_idx}_{k}_{m_off:.1f}",
@@ -622,11 +676,15 @@ for side in (-1, 1):
                             (xc_front - side * 0.55, sv_y, sv_z + bz_off),
                             (1.25, 0.10, 0.10), mat_steel, bevel=0.01)
                 add_box(street_col, f"BladeBox_{side}_{b_idx}",
-                        (xc_front - side * 1.20, sv_y, sv_z),
-                        (0.85, 0.30, sv_h), mat_steel, bevel=0.03)
-                add_box(street_col, f"BladeFace_{side}_{b_idx}",
-                        (xc_front - side * 1.20, sv_y, sv_z),
-                        (0.72, 0.36, sv_h - 0.28), bb_mat, bevel=0.0)
+                        (xc_front - side * 1.35, sv_y, sv_z),
+                        (1.45, 0.28, sv_h), mat_steel, bevel=0.03)
+                # Front & back UV-mapped [0,1]x[0,1] faces directly facing the camera (-Y)!
+                add_uv_quad(street_col, f"BladeFaceF_{side}_{b_idx}",
+                            (xc_front - side * 1.35, sv_y - 0.16, sv_z),
+                            1.30, sv_h - 0.24, (0.0, 0.0, 0.0), bb_mat)
+                add_uv_quad(street_col, f"BladeFaceB_{side}_{b_idx}",
+                            (xc_front - side * 1.35, sv_y + 0.16, sv_z),
+                            1.30, sv_h - 0.24, (0.0, 0.0, 180.0), bb_mat)
                 add_light(street_col, f"NeonPt_{side}_{b_idx}", 'POINT',
                           (xc_front - side * 1.7, sv_y, sv_z),
                           energy=420.0, color=n_col, size=0.85)
@@ -657,56 +715,140 @@ for side in (-1, 1):
 for cy, cz in ((12.0, 11.5), (21.0, 14.2), (29.0, 13.0), (44.0, 15.5)):
     add_catenary_cable(street_col, f"Cable_{int(cy)}", (-9.6, cy, cz), (9.6, cy + 2.5, cz - 0.6), 1.4, mat_steel, 0.018)
 
-# === 7. OVERHEAD SKYBRIDGE + MONORAIL + FIXED GLOWING ART-DECO ROSE-CLOCK MEGASTRUCTURE ===
-bridge_y, bridge_z = 38.0, 17.8
-add_box(street_col, "SkybridgeDeck", (0.0, bridge_y, bridge_z), (21.0, 4.2, 1.1), mat_steel, bevel=0.05)
-add_box(street_col, "SkybridgeRoof", (0.0, bridge_y, bridge_z + 3.4), (21.0, 4.4, 0.65), mat_steel, bevel=0.05)
-add_box(street_col, "SkybridgeGlass", (0.0, bridge_y - 2.05, bridge_z + 1.75), (19.0, 0.12, 2.1), mat_win_cyan, bevel=0.0)
+# === 7. ARCHED SKYBRIDGE + MULTI-WINDOW MONORAIL + DEEP RIBBED TUNNEL + CIRCULAR STAINED-GLASS ROSE CLOCK ===
+bridge_y, bridge_z = 38.0, 18.2
+add_box(street_col, "SkybridgeDeck", (0.0, bridge_y, bridge_z), (21.0, 4.2, 1.0), mat_steel, bevel=0.05)
+add_box(street_col, "SkybridgeRoof", (0.0, bridge_y, bridge_z + 3.2), (21.0, 4.4, 0.60), mat_steel, bevel=0.05)
+add_box(street_col, "SkybridgeGlass", (0.0, bridge_y - 2.05, bridge_z + 1.65), (19.0, 0.12, 1.9), mat_win_cyan, bevel=0.0)
 for tx in range(-9, 10, 2):
-    add_box(street_col, f"BridgeRib_{tx}", (tx, bridge_y - 2.14, bridge_z + 1.75), (0.28, 0.26, 3.6), mat_steel, bevel=0.02)
+    add_box(street_col, f"BridgeRib_{tx}", (tx, bridge_y - 2.14, bridge_z + 1.65), (0.30, 0.28, 3.4), mat_steel, bevel=0.02)
+# Arched truss braces under skybridge (echoes reference Gothic arch!)
+for side_a in (-1, 1):
+    brace = add_box(street_col, f"BridgeArchBrace_{side_a}", (side_a * 7.8, bridge_y - 1.6, bridge_z - 2.1), (4.6, 0.65, 0.65), mat_steel, bevel=0.03)
+    brace.rotation_euler = (0.0, math.radians(side_a * 38.0), 0.0)
 
-add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.8), (21.5, 1.6, 0.75), mat_steel, bevel=0.04)
-train = add_box(street_col, "CyberMonorail", (-15.0, 33.5, 13.0), (11.5, 1.45, 1.55), mat_steel, bevel=0.10)
-train_win = add_box(street_col, "CyberMonorailWin", (0.0, -0.74, 0.10), (10.4, 0.08, 0.55), mat_neon_cyan, bevel=0.0)
-train_win.parent = train
+# Detailed Multi-Window Elevated Cyberpunk Monorail (NO blown-out lightsaber bar!)
+add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.8), (21.5, 1.6, 0.72), mat_steel, bevel=0.04)
+add_box(street_col, "ViaductRail", (0.0, 32.75, 12.28), (21.5, 0.12, 0.22), mat_steel, bevel=0.01)
+train = add_box(street_col, "CyberMonorail", (-15.0, 33.5, 13.0), (11.6, 1.48, 1.56), mat_steel, bevel=0.14)
+# 8 discrete glowing passenger windows + warm headlights
+for wi in range(8):
+    wx_off = -4.55 + wi * 1.30
+    tw = add_box(street_col, f"TrainWin_{wi}", (wx_off, -0.75, 0.12), (0.92, 0.06, 0.56), mat_win_cyan, bevel=0.0)
+    tw.parent = train
+t_stripe = add_box(street_col, "TrainAccent", (0.0, -0.75, -0.36), (11.0, 0.05, 0.08), mat_win_warm, bevel=0.0)
+t_stripe.parent = train
+t_head = add_box(street_col, "TrainHeadlight", (5.82, -0.35, -0.15), (0.08, 0.45, 0.22), mat_win_warm, bevel=0.0)
+t_head.parent = train
 train.location.x = -14.5
 train.keyframe_insert(data_path="location", frame=1)
 train.location.x = 14.5
 train.keyframe_insert(data_path="location", frame=96)
 
+# Art Deco Clock Megastructure with DEEP RECESSED RIBBED TUNNEL (ZERO flat white box!)
 ct_y = 66.0
-add_box(street_col, "ClockTowerBase", (0.0, ct_y, 19.0), (15.5, 10.0, 38.0), mat_stone_dark, bevel=0.08)
-add_box(street_col, "ClockTowerCrown", (0.0, ct_y, 44.0), (10.5, 8.0, 14.0), mat_stone_dark, bevel=0.08)
-for rx in (-6.0, -3.5, 3.5, 6.0):
-    add_box(street_col, f"TowerRib_{rx}", (rx, ct_y - 5.1, 19.0), (0.68, 0.58, 37.0), mat_stone_warm, bevel=0.04)
+# Left and right solid tower piers framing an open 6.2m wide x 6.8m tall tunnel mouth
+for s_t in (-1, 1):
+    add_box(street_col, f"ClockTowerPier_{s_t}", (s_t * 5.65, ct_y, 3.5), (5.1, 14.0, 7.0), mat_stone_dark, bevel=0.06)
+# Upper tower shaft above tunnel (z=7.0 to 39.0) + setback crown
+add_box(street_col, "ClockTowerUpper", (0.0, ct_y, 23.0), (16.4, 14.0, 32.0), mat_stone_dark, bevel=0.08)
+add_box(street_col, "ClockTowerCrown", (0.0, ct_y, 45.0), (11.0, 9.0, 14.0), mat_stone_dark, bevel=0.08)
+# Tower vertical ribs placed OUTSIDE the 4.08m clock radius (no octagon clipping!)
+for rx in (-6.8, -4.75, 4.75, 6.8):
+    add_box(street_col, f"TowerRib_{rx}", (rx, ct_y - 7.1, 20.0), (0.72, 0.65, 39.0), mat_stone_warm, bevel=0.04)
 
-# Recessed Arched Grand Portal (Framed with dark ribs, NOT a blinding white box!)
-add_box(street_col, "GrandPortalGlow", (0.0, ct_y - 4.95, 3.6), (5.2, 0.20, 6.4), mat_portal_glow, bevel=0.0)
-for px in (-2.7, 2.7):
-    add_box(street_col, f"PortalPillar_{px}", (px, ct_y - 5.25, 3.6), (0.65, 0.75, 6.8), mat_steel, bevel=0.04)
-add_box(street_col, "PortalLintel", (0.0, ct_y - 5.25, 6.95), (6.2, 0.85, 0.75), mat_steel, bevel=0.04)
-add_light(street_col, "VanishingMistLight", 'AREA', (0.0, ct_y - 7.5, 5.2),
-          energy=1650.0, color=(1.0, 0.72, 0.34), size=5.5, rot=(math.radians(82), 0, 0))
+# Deep 18-meter receding Gothic/Cyberpunk Tunnel with steel arched ribs & overhead lights!
+add_box(street_col, "TunnelRoof", (0.0, ct_y + 2.0, 7.1), (6.4, 20.0, 0.45), mat_steel, bevel=0.02)
+for t_step in range(6):
+    ty = (ct_y - 6.8) + t_step * 3.2
+    for px in (-2.95, 2.95):
+        add_box(street_col, f"TunRibSide_{t_step}_{px}", (px, ty, 3.4), (0.38, 0.42, 6.8), mat_steel, bevel=0.02)
+    add_box(street_col, f"TunRibTop_{t_step}", (0.0, ty, 6.72), (6.2, 0.42, 0.40), mat_steel, bevel=0.02)
+    for sp_s in (-1, 1):
+        ha = add_box(street_col, f"TunHaunch_{t_step}_{sp_s}", (sp_s * 2.25, ty, 5.95), (1.35, 0.36, 0.36), mat_steel, bevel=0.02)
+        ha.rotation_euler = (0.0, math.radians(sp_s * 42.0), 0.0)
+    # Recessed overhead ceiling strip light inside tunnel
+    add_box(street_col, f"TunLightStrip_{t_step}", (0.0, ty + 1.4, 6.78), (2.4, 0.24, 0.08), mat_win_cyan if t_step % 2 == 0 else mat_win_warm, bevel=0.0)
+# Moody atmospheric backlit fog panel deep inside tunnel (14m back — NOT clipped white!)
+add_box(street_col, "TunnelDeepBackdrop", (0.0, ct_y + 11.5, 3.4), (6.4, 0.25, 6.8), mat_portal_glow, bevel=0.0)
+add_light(street_col, "TunnelHazeLight", 'AREA', (0.0, ct_y + 3.0, 4.2),
+          energy=1350.0, color=(0.45, 0.85, 1.0), size=4.2, rot=(math.radians(86), 0, 0))
+add_light(street_col, "PortalWarmBacklight", 'AREA', (0.0, ct_y - 8.2, 3.8),
+          energy=950.0, color=(1.0, 0.68, 0.32), size=4.8, rot=(math.radians(82), 0, 0))
 
-# FIXED GLOWING ART-DECO ROSE-CLOCK FACE (Hollow Torus Bezel + Glowing Amber Disc IN FRONT + Spokes & Hands!)
-add_cyl(street_col, "ClockGlowFace", (0.0, ct_y - 5.16, 14.5), 3.95, 0.16, mat_clock_gold, rot=(math.radians(90), 0, 0), segs=40)
-bpy.ops.mesh.primitive_torus_add(major_radius=4.08, minor_radius=0.28, major_segments=40, minor_segments=12,
-                                 location=(0.0, ct_y - 5.26, 14.5), rotation=(math.radians(90), 0, 0))
+# TRUE 48-SEGMENT CIRCULAR STAINED-GLASS ART-DECO ROSE CLOCK (UNCLIPPED!)
+add_cyl(street_col, "ClockGlowFace", (0.0, ct_y - 7.18, 14.5), 3.92, 0.16, mat_clock_gold, rot=(math.radians(90), 0, 0), segs=48)
+bpy.ops.mesh.primitive_torus_add(major_radius=4.05, minor_radius=0.28, major_segments=48, minor_segments=14,
+                                 location=(0.0, ct_y - 7.28, 14.5), rotation=(math.radians(90), 0, 0))
 bezel = bpy.context.active_object; bezel.data.materials.append(mat_steel)
-bpy.ops.mesh.primitive_torus_add(major_radius=2.15, minor_radius=0.14, major_segments=32, minor_segments=10,
-                                 location=(0.0, ct_y - 5.28, 14.5), rotation=(math.radians(90), 0, 0))
+bpy.ops.mesh.primitive_torus_add(major_radius=2.15, minor_radius=0.14, major_segments=36, minor_segments=10,
+                                 location=(0.0, ct_y - 7.30, 14.5), rotation=(math.radians(90), 0, 0))
 inner_ring = bpy.context.active_object; inner_ring.data.materials.append(mat_steel)
 for sp_a in range(12):
-    spoke = add_box(street_col, f"ClockSpoke_{sp_a}", (0.0, ct_y - 5.27, 14.5), (0.12, 0.14, 7.9), mat_steel, bevel=0.0)
+    spoke = add_box(street_col, f"ClockSpoke_{sp_a}", (0.0, ct_y - 7.29, 14.5), (0.12, 0.14, 7.85), mat_steel, bevel=0.0)
     spoke.rotation_euler = (0.0, sp_a * math.tau / 12.0, 0.0)
-# Dramatic Art Deco Clock Hands (11:55)
-h_hand = add_box(street_col, "ClockHourHand", (-0.55, ct_y - 5.34, 15.65), (0.28, 0.12, 2.5), mat_steel, bevel=0.02)
+h_hand = add_box(street_col, "ClockHourHand", (-0.55, ct_y - 7.36, 15.65), (0.28, 0.12, 2.5), mat_steel, bevel=0.02)
 h_hand.rotation_euler = (0.0, math.radians(-22), 0.0)
-m_hand = add_box(street_col, "ClockMinHand", (0.25, ct_y - 5.36, 16.0), (0.20, 0.12, 3.4), mat_steel, bevel=0.02)
+m_hand = add_box(street_col, "ClockMinHand", (0.25, ct_y - 7.38, 16.0), (0.20, 0.12, 3.4), mat_steel, bevel=0.02)
 m_hand.rotation_euler = (0.0, math.radians(12), 0.0)
 
-for wz in (22.5, 27.0, 31.5):
-    add_box(street_col, f"TowerWinBand_{int(wz)}", (0.0, ct_y - 5.08, wz), (5.8, 0.15, 2.0), mat_win_warm, bevel=0.0)
+# Multi-story Art Deco Office Window Grid on upper clock tower (replaces flat white rectangle!)
+for row_i, wz in enumerate((21.0, 24.4, 27.8, 31.2, 34.6)):
+    for col_i, wx in enumerate((-3.2, -1.6, 0.0, 1.6, 3.2)):
+        r_tw = rng.random()
+        tw_mat = mat_win_warm if r_tw < 0.34 else (mat_win_amber if r_tw < 0.56 else (mat_win_cyan if r_tw < 0.66 else mat_win_dark))
+        add_box(street_col, f"TowerWin_{row_i}_{col_i}", (wx, ct_y - 7.06, wz), (1.15, 0.12, 2.2), tw_mat, bevel=0.0)
+        add_box(street_col, f"TowerMul_{row_i}_{col_i}", (wx, ct_y - 7.12, wz), (0.08, 0.12, 2.2), mat_steel, bevel=0.0)
+
+# Prominent Hero Vertical Marquee Sign ("HOTEL") on right mid-ground (signature element from ref 1!)
+add_box(street_col, "HeroMarqueeFrame", (8.15, 42.0, 10.2), (1.75, 0.36, 7.6), mat_steel, bevel=0.04)
+add_uv_quad(street_col, "HeroMarqueeFace", (8.15, 41.80, 10.2), 1.56, 7.25, (0.0, 0.0, 0.0), billboard_mats[0])
+add_light(street_col, "HeroMarqueeLight", 'POINT', (7.2, 41.5, 10.2), energy=650.0, color=(1.0, 0.25, 0.12), size=1.2)
+
+# Asymmetric Cyberpunk Street Furniture (Road sign, hydrants, trash bins, glowing kiosks, rain streaks!)
+# 1) Iconic blue circular traffic arrow sign on left sidewalk (echoes ref 2!)
+add_cyl(street_col, "RoadSignPost", (-6.25, 19.5, 1.55), 0.045, 3.1, mat_steel, segs=10)
+add_cyl(street_col, "RoadSignDisc", (-6.25, 19.44, 2.85), 0.36, 0.04, mat_win_cyan, rot=(math.radians(90), 0, 0), segs=24)
+# 2) Street fire hydrants & metallic trash cans (asymmetric placement)
+for hy_x, hy_y in ((-6.35, 11.2), (6.35, 27.5)):
+    add_cyl(street_col, f"HydrantBody_{hy_y}", (hy_x, hy_y, 0.56), 0.13, 0.72, mat_car_burgundy, segs=14)
+    add_cyl(street_col, f"HydrantCap_{hy_y}", (hy_x, hy_y, 0.96), 0.15, 0.10, mat_steel, segs=14)
+    add_cyl(street_col, f"HydrantNoz_{hy_y}", (hy_x, hy_y, 0.70), 0.06, 0.34, mat_steel, rot=(0, math.radians(90), 0), segs=10)
+for tb_x, tb_y in ((6.55, 12.8), (-6.55, 29.0), (6.55, 39.5)):
+    add_cyl(street_col, f"TrashCan_{tb_y}", (tb_x, tb_y, 0.62), 0.26, 0.88, mat_steel, segs=16)
+    add_cyl(street_col, f"TrashLid_{tb_y}", (tb_x, tb_y, 1.08), 0.28, 0.08, mat_steel, segs=16)
+# 3) Glowing sidewalk vending / news kiosk on right sidewalk
+add_box(street_col, "VendingKiosk", (7.65, 15.2, 1.32), (0.85, 1.55, 2.25), mat_steel, bevel=0.04)
+add_box(street_col, "VendingScreen", (7.20, 15.2, 1.55), (0.04, 1.20, 1.15), mat_shop_teal, bevel=0.0)
+# 4) Subtle diagonal specular rain streaks catching foreground & mid-ground streetlamp pools!
+mat_rain = bpy.data.materials.new("RainStreakMat")
+mat_rain.use_nodes = True
+rn = mat_rain.node_tree.nodes; rl_n = mat_rain.node_tree.links; rn.clear()
+ro = rn.new("ShaderNodeOutputMaterial")
+r_mix = rn.new("ShaderNodeMixShader"); r_mix.inputs["Fac"].default_value = 0.24
+r_tr = rn.new("ShaderNodeBsdfTransparent")
+r_em = rn.new("ShaderNodeEmission"); r_em.inputs["Color"].default_value = (0.82, 0.90, 1.0, 1.0); r_em.inputs["Strength"].default_value = 1.6
+rl_n.new(r_tr.outputs["BSDF"], r_mix.inputs[1])
+rl_n.new(r_em.outputs["Emission"], r_mix.inputs[2])
+rl_n.new(r_mix.outputs["Shader"], ro.inputs["Surface"])
+rain_bm = bmesh.new()
+for _ in range(140):
+    rx_r = rng.uniform(-7.5, 7.5)
+    ry_r = rng.uniform(2.5, 32.0)
+    rz_r = rng.uniform(0.6, 8.5)
+    rlen = rng.uniform(0.32, 0.65)
+    m_r = Matrix.Translation((rx_r, ry_r, rz_r)) @ Matrix.Rotation(math.radians(5.0), 4, 'Y')
+    bmesh.ops.create_cone(rain_bm, cap_ends=False, cap_tris=False, segments=4, radius1=0.0045, radius2=0.002, depth=rlen, matrix=m_r)
+rain_me = bpy.data.meshes.new("RainStreaks")
+rain_bm.to_mesh(rain_me); rain_bm.free()
+rain_obj = bpy.data.objects.new("RainStreaks", rain_me)
+rain_obj.data.materials.append(mat_rain)
+street_col.objects.link(rain_obj)
+# Animate falling rain drops gently across frames 1..96
+rain_obj.location.z = 0.0
+rain_obj.keyframe_insert(data_path="location", frame=1)
+rain_obj.location.z = -1.8
+rain_obj.keyframe_insert(data_path="location", frame=96)
 
 # === 8. ORNATE STREETLAMPS ===
 for side in (-1, 1):
