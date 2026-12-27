@@ -554,10 +554,7 @@ for side in (-1, 1):
     for by in range(3, 62, 6):
         add_cyl(street_col, f"Bollard_{side}_{by}", (side * 6.1, by, 0.56), 0.075, 0.76, mat_steel, segs=10)
 
-# Ultra-flush street manhole grates (0.0015m lip — zero thick shadow!)
-for my in (9.5, 23.0, 38.0, 52.0):
-    mx = -1.65 if int(my) % 2 == 0 else 1.75
-    add_cyl(street_col, f"Manhole_{my}", (mx, my, 0.0005), 0.40, 0.002, mat_steel, segs=24)
+# Clean uninterrupted wet asphalt puddle reflections (no floating dark disc)
 
 # === 6. MULTI-DEPTH NEO-NOIR / CYBERPUNK CANYON WITH GLOWING GLASS ARCADES ===
 neon_palette = [
@@ -806,9 +803,12 @@ add_uv_quad(street_col, "HeroMarqueeFace", (8.15, 41.80, 10.2), 1.56, 7.25, (0.0
 add_light(street_col, "HeroMarqueeLight", 'POINT', (7.2, 41.5, 10.2), energy=650.0, color=(1.0, 0.25, 0.12), size=1.2)
 
 # Asymmetric Cyberpunk Street Furniture (Road sign, hydrants, trash bins, glowing kiosks, rain streaks!)
-# 1) Iconic blue circular traffic arrow sign on left sidewalk (echoes ref 2!)
-add_cyl(street_col, "RoadSignPost", (-6.25, 19.5, 1.55), 0.045, 3.1, mat_steel, segs=10)
-add_cyl(street_col, "RoadSignDisc", (-6.25, 19.44, 2.85), 0.36, 0.04, mat_win_cyan, rot=(math.radians(90), 0, 0), segs=24)
+# 1) Realistic painted metallic blue/white traffic sign on left sidewalk (non-emissive!)
+mat_sign_blue = make_car_paint("RoadSignBluePaint", (0.06, 0.22, 0.48, 1.0))
+add_cyl(street_col, "RoadSignPost", (-6.25, 19.5, 1.55), 0.042, 3.1, mat_steel, segs=10)
+add_cyl(street_col, "RoadSignRim", (-6.25, 19.46, 2.85), 0.35, 0.03, mat_chrome, rot=(math.radians(90), 0, 0), segs=24)
+add_cyl(street_col, "RoadSignDisc", (-6.25, 19.43, 2.85), 0.31, 0.025, mat_sign_blue, rot=(math.radians(90), 0, 0), segs=24)
+add_box(street_col, "RoadSignBar", (-6.25, 19.41, 2.85), (0.44, 0.02, 0.09), mat_chrome, bevel=0.005)
 # 2) Street fire hydrants & metallic trash cans (asymmetric placement)
 for hy_x, hy_y in ((-6.35, 11.2), (6.35, 27.5)):
     add_cyl(street_col, f"HydrantBody_{hy_y}", (hy_x, hy_y, 0.56), 0.13, 0.72, mat_car_burgundy, segs=14)
@@ -819,26 +819,26 @@ for tb_x, tb_y in ((6.55, 12.8), (-6.55, 29.0), (6.55, 39.5)):
     add_cyl(street_col, f"TrashLid_{tb_y}", (tb_x, tb_y, 1.08), 0.28, 0.08, mat_steel, segs=16)
 # 3) Glowing sidewalk vending / news kiosk on right sidewalk
 add_box(street_col, "VendingKiosk", (7.65, 15.2, 1.32), (0.85, 1.55, 2.25), mat_steel, bevel=0.04)
-add_box(street_col, "VendingScreen", (7.20, 15.2, 1.55), (0.04, 1.20, 1.15), mat_shop_teal, bevel=0.0)
+add_uv_quad(street_col, "VendingScreen", (7.20, 15.2, 1.55), 1.15, 1.15, (0.0, 0.0, -90.0), billboard_mats[1])
 # 4) Subtle diagonal specular rain streaks catching foreground & mid-ground streetlamp pools!
 mat_rain = bpy.data.materials.new("RainStreakMat")
 mat_rain.use_nodes = True
 rn = mat_rain.node_tree.nodes; rl_n = mat_rain.node_tree.links; rn.clear()
 ro = rn.new("ShaderNodeOutputMaterial")
-r_mix = rn.new("ShaderNodeMixShader"); r_mix.inputs["Fac"].default_value = 0.24
+r_mix = rn.new("ShaderNodeMixShader"); r_mix.inputs["Fac"].default_value = 0.14
 r_tr = rn.new("ShaderNodeBsdfTransparent")
-r_em = rn.new("ShaderNodeEmission"); r_em.inputs["Color"].default_value = (0.82, 0.90, 1.0, 1.0); r_em.inputs["Strength"].default_value = 1.6
+r_em = rn.new("ShaderNodeEmission"); r_em.inputs["Color"].default_value = (0.80, 0.90, 1.0, 1.0); r_em.inputs["Strength"].default_value = 1.15
 rl_n.new(r_tr.outputs["BSDF"], r_mix.inputs[1])
 rl_n.new(r_em.outputs["Emission"], r_mix.inputs[2])
 rl_n.new(r_mix.outputs["Shader"], ro.inputs["Surface"])
 rain_bm = bmesh.new()
-for _ in range(140):
+for _ in range(120):
     rx_r = rng.uniform(-7.5, 7.5)
-    ry_r = rng.uniform(2.5, 32.0)
-    rz_r = rng.uniform(0.6, 8.5)
-    rlen = rng.uniform(0.32, 0.65)
-    m_r = Matrix.Translation((rx_r, ry_r, rz_r)) @ Matrix.Rotation(math.radians(5.0), 4, 'Y')
-    bmesh.ops.create_cone(rain_bm, cap_ends=False, cap_tris=False, segments=4, radius1=0.0045, radius2=0.002, depth=rlen, matrix=m_r)
+    ry_r = rng.uniform(8.0, 38.0)  # always safely ahead of camera final y=4.4!
+    rz_r = rng.uniform(0.8, 9.5)
+    rlen = rng.uniform(0.28, 0.52)
+    m_r = Matrix.Translation((rx_r, ry_r, rz_r)) @ Matrix.Rotation(math.radians(4.5), 4, 'Y')
+    bmesh.ops.create_cone(rain_bm, cap_ends=False, cap_tris=False, segments=4, radius1=0.0026, radius2=0.0012, depth=rlen, matrix=m_r)
 rain_me = bpy.data.meshes.new("RainStreaks")
 rain_bm.to_mesh(rain_me); rain_bm.free()
 rain_obj = bpy.data.objects.new("RainStreaks", rain_me)
