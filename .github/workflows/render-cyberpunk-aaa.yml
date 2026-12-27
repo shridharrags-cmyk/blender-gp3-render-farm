@@ -1,0 +1,112 @@
+name: Render AAA Cyberpunk Boulevard (8-Shard Matrix)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'scene_cyberpunk_aaa_c1.py'
+      - '.github/workflows/render-cyberpunk-aaa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render-shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 5.0.1 & CC0 Poly Haven 2K PBR Assets
+        id: cache-assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/blender-5.0.1
+            /tmp/cc0_assets
+          key: blender-501-cc0-cyberpunk-v1
+
+      - name: Install Headless EGL & Download Blender 5.0.1 + CC0 2K PBR Textures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgles2 libgl1-mesa-dri libglx-mesa0 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libice6 > /dev/null
+          if [ ! -x /tmp/blender-5.0.1/blender ]; then
+            mkdir -p /tmp/blender-5.0.1
+            curl -fsSL --retry 5 "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz" | tar -xJ --strip-components=1 -C /tmp/blender-5.0.1
+          fi
+          mkdir -p /tmp/cc0_assets
+          BASE="https://dl.polyhaven.org/file/ph-assets"
+          for rel in \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg" \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_rough_2k.jpg" \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_diff_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_rough_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/concrete_wall_006/concrete_wall_006_diff_2k.jpg" \
+            "Textures/jpg/2k/concrete_wall_006/concrete_wall_006_rough_2k.jpg" \
+            "Textures/jpg/2k/concrete_wall_006/concrete_wall_006_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/metal_plate_02/metal_plate_02_diff_2k.jpg" \
+            "Textures/jpg/2k/metal_plate_02/metal_plate_02_rough_2k.jpg" \
+            "Textures/jpg/2k/metal_plate_02/metal_plate_02_nor_gl_2k.jpg" \
+            "HDRIs/hdr/2k/modern_buildings_night_2k.hdr"; do
+            fname=$(basename "$rel")
+            if [ ! -f "/tmp/cc0_assets/$fname" ]; then
+              curl -fsSL --retry 3 -A "CyberpunkAAARenderFarm/1.0" -o "/tmp/cc0_assets/$fname" "$BASE/$rel" || true
+            fi
+          done
+          /tmp/blender-5.0.1/5.0/python/bin/python3.11 -m pip install -q Pillow || true
+          ls -lh /tmp/cc0_assets/
+
+      - name: Render 12-Frame Shard (96 Frames Total @ 24fps 1280x720)
+        run: |
+          SHARD=${{ matrix.shard }}
+          START=$((SHARD * 12 + 1))
+          END=$((START + 11))
+          mkdir -p /tmp/frames
+          LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 \
+            /tmp/blender-5.0.1/blender -b --factory-startup \
+            -P scene_cyberpunk_aaa_c1.py -- \
+            --start "$START" --end "$END" --out "/tmp/frames/frame_" --assets "/tmp/cc0_assets"
+          ls -lh /tmp/frames/
+
+      - name: Upload Shard Frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: aaa-frames-shard-${{ matrix.shard }}
+          path: /tmp/frames/frame_*.png
+          retention-days: 2
+
+  stitch-and-release:
+    needs: render-shard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Shards
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/all_shards
+          pattern: aaa-frames-shard-*
+          merge-multiple: true
+
+      - name: Encode H.264 CRF 18 & Prepare Keyframes
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p /tmp/release_assets
+          ffmpeg -y -framerate 24 -i /tmp/all_shards/frame_%04d.png \
+            -c:v libx264 -pix_fmt yuv420p -crf 18 -preset slow -movflags +faststart \
+            /tmp/release_assets/cyberpunk_aaa_c1.mp4
+          for f in 0001 0020 0040 0060 0080 0096; do
+            cp "/tmp/all_shards/frame_${f}.png" "/tmp/release_assets/aaa_c1_f${f}.png"
+          done
+          ls -lh /tmp/release_assets/
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cyberpunk-aaa-${{ github.run_number }}
+          name: AAA Cyberpunk Boulevard Render #${{ github.run_number }}
+          files: /tmp/release_assets/*

@@ -1,0 +1,958 @@
+import bpy, bmesh, math, random, os, sys
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+start_f, end_f, out_prefix, asset_dir = 1, 96, "/tmp/frames/frame_", "/tmp/cc0_assets"
+for i, a in enumerate(argv):
+    if a == "--start" and i + 1 < len(argv):
+        start_f = int(argv[i + 1])
+    elif a == "--end" and i + 1 < len(argv):
+        end_f = int(argv[i + 1])
+    elif a == "--out" and i + 1 < len(argv):
+        out_prefix = argv[i + 1]
+    elif a == "--assets" and i + 1 < len(argv):
+        asset_dir = argv[i + 1]
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+# === CYCLES 5.0.1 CPU STUDIO SETTINGS (8-SHARD GITHUB ACTIONS OPTIMIZED) ===
+scene.render.engine = 'CYCLES'
+scene.cycles.device = 'CPU'
+scene.cycles.threads_mode = 'AUTO'
+scene.cycles.samples = 48
+scene.cycles.use_adaptive_sampling = True
+scene.cycles.adaptive_threshold = 0.025
+scene.cycles.adaptive_min_samples = 20
+scene.cycles.use_denoising = True
+scene.cycles.denoiser = 'OPENIMAGEDENOISE'
+scene.cycles.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
+scene.cycles.denoising_prefilter = 'ACCURATE'
+scene.cycles.use_light_tree = True
+scene.cycles.max_bounces = 6
+scene.cycles.diffuse_bounces = 2
+scene.cycles.glossy_bounces = 3
+scene.cycles.transmission_bounces = 4
+scene.cycles.transparent_max_bounces = 8
+scene.cycles.volume_bounces = 0
+scene.cycles.volume_step_rate = 2.5
+scene.cycles.volume_max_steps = 96
+scene.cycles.sample_clamp_direct = 0.0
+scene.cycles.sample_clamp_indirect = 8.0
+scene.cycles.blur_glossy = 0.5
+scene.cycles.caustics_reflective = False
+scene.cycles.caustics_refractive = False
+scene.render.use_persistent_data = True
+scene.render.use_motion_blur = True
+scene.render.motion_blur_shutter = 0.45
+
+scene.render.resolution_x = 1280
+scene.render.resolution_y = 720
+scene.render.resolution_percentage = 100
+scene.render.fps = 24
+scene.frame_start = start_f
+scene.frame_end = end_f
+scene.render.image_settings.file_format = 'PNG'
+scene.render.filepath = out_prefix
+
+# AgX Medium High Contrast Filmic Color Management
+scene.view_settings.view_transform = 'AgX'
+try:
+    scene.view_settings.look = 'AgX - Medium High Contrast'
+except Exception:
+    pass
+scene.view_settings.exposure = 0.10
+scene.view_settings.gamma = 1.0
+
+rng = random.Random(207701)
+
+# === HELPER: LOAD CC0 TEXTURE WITH CORRECT COLORSPACE ===
+def load_img(rel_path, colorspace='sRGB'):
+    full = os.path.join(asset_dir, rel_path)
+    if not os.path.exists(full):
+        return None
+    img = bpy.data.images.load(full, check_existing=True)
+    try:
+        img.colorspace_settings.name = colorspace
+    except Exception:
+        pass
+    return img
+
+# === 1. WORLD NIGHT HDRI (Poly Haven modern_buildings_night_2k.hdr fallback to twilight gradient) ===
+world = bpy.data.worlds.new("CyberpunkNightHDRI")
+scene.world = world
+world.use_nodes = True
+wn = world.node_tree.nodes; wl = world.node_tree.links; wn.clear()
+w_out = wn.new("ShaderNodeOutputWorld")
+w_bg = wn.new("ShaderNodeBackground")
+hdri_img = load_img("modern_buildings_night_2k.hdr", 'Linear Rec.709')
+if hdri_img is None:
+    hdri_img = load_img("modern_buildings_night_2k.hdr", 'Non-Color')
+if hdri_img is not None:
+    env = wn.new("ShaderNodeTexEnvironment")
+    env.image = hdri_img
+    w_bg.inputs["Strength"].default_value = 0.35
+    wl.new(env.outputs["Color"], w_bg.inputs["Color"])
+else:
+    w_bg.inputs["Color"].default_value = (0.015, 0.032, 0.042, 1.0)
+    w_bg.inputs["Strength"].default_value = 0.45
+wl.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
+
+# === 2. PROCEDURAL + CC0 PHOTOGRAPHIC PBR MATERIALS ===
+def make_emissive(name, rgba, cam_strength, bounce_strength=None):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    n = m.node_tree.nodes; l = m.node_tree.links; n.clear()
+    o = n.new("ShaderNodeOutputMaterial")
+    if bounce_strength is None:
+        e = n.new("ShaderNodeEmission")
+        e.inputs["Color"].default_value = rgba
+        e.inputs["Strength"].default_value = cam_strength
+        l.new(e.outputs["Emission"], o.inputs["Surface"])
+    else:
+        lp = n.new("ShaderNodeLightPath")
+        ms = n.new("ShaderNodeMixShader")
+        e_cam = n.new("ShaderNodeEmission")
+        e_cam.inputs["Color"].default_value = rgba
+        e_cam.inputs["Strength"].default_value = cam_strength
+        e_bnc = n.new("ShaderNodeEmission")
+        e_bnc.inputs["Color"].default_value = rgba
+        e_bnc.inputs["Strength"].default_value = bounce_strength
+        l.new(lp.outputs["Is Camera Ray"], ms.inputs["Fac"])
+        l.new(e_bnc.outputs["Emission"], ms.inputs[1])
+        l.new(e_cam.outputs["Emission"], ms.inputs[2])
+        l.new(ms.outputs["Shader"], o.inputs["Surface"])
+    return m
+
+# 2A. AAA Rain-Slicked Wet Asphalt with CC0 2K Maps + Puddle Roughness Breakup + Rain Ripples
+mat_asphalt = bpy.data.materials.new("AAA_WetAsphalt")
+mat_asphalt.use_nodes = True
+an = mat_asphalt.node_tree.nodes; al = mat_asphalt.node_tree.links; an.clear()
+a_out = an.new("ShaderNodeOutputMaterial")
+a_bsdf = an.new("ShaderNodeBsdfPrincipled")
+a_bsdf.inputs["Specular IOR Level"].default_value = 0.65
+a_bsdf.inputs["Coat IOR"].default_value = 1.333
+
+a_tc = an.new("ShaderNodeTexCoord")
+a_map = an.new("ShaderNodeMapping")
+a_map.inputs["Scale"].default_value = (0.35, 0.35, 0.35)
+al.new(a_tc.outputs["Object"], a_map.inputs["Vector"])
+
+pud1 = an.new("ShaderNodeTexNoise")
+pud1.inputs["Scale"].default_value = 0.16
+pud1.inputs["Detail"].default_value = 4.0
+pud1.inputs["Roughness"].default_value = 0.55
+pud1.inputs["Distortion"].default_value = 0.22
+pud2 = an.new("ShaderNodeTexNoise")
+pud2.inputs["Scale"].default_value = 0.95
+pud2.inputs["Detail"].default_value = 7.0
+pud2.inputs["Roughness"].default_value = 0.65
+pud_mix = an.new("ShaderNodeMix")
+pud_mix.data_type = 'FLOAT'
+pud_mix.inputs["Factor"].default_value = 0.25
+pud_mr = an.new("ShaderNodeMapRange")
+pud_mr.clamp = True
+pud_mr.inputs["From Min"].default_value = 0.43
+pud_mr.inputs["From Max"].default_value = 0.54
+al.new(a_tc.outputs["Object"], pud1.inputs["Vector"])
+al.new(a_tc.outputs["Object"], pud2.inputs["Vector"])
+al.new(pud1.outputs["Fac"], pud_mix.inputs["A"])
+al.new(pud2.outputs["Fac"], pud_mix.inputs["B"])
+al.new(pud_mix.outputs["Result"], pud_mr.inputs["Value"])
+
+asp_diff = load_img("asphalt_01_diff_2k.jpg", 'sRGB')
+dark_mr = an.new("ShaderNodeMapRange")
+dark_mr.clamp = True
+dark_mr.inputs["To Min"].default_value = 0.52
+dark_mr.inputs["To Max"].default_value = 0.26
+al.new(pud_mr.outputs["Result"], dark_mr.inputs["Value"])
+
+if asp_diff is not None:
+    t_diff = an.new("ShaderNodeTexImage")
+    t_diff.image = asp_diff
+    t_diff.projection = 'BOX'
+    al.new(a_map.outputs["Vector"], t_diff.inputs["Vector"])
+    mul_c = an.new("ShaderNodeMix")
+    mul_c.data_type = 'RGBA'
+    mul_c.blend_type = 'MULTIPLY'
+    mul_c.inputs["Factor"].default_value = 1.0
+    al.new(t_diff.outputs["Color"], mul_c.inputs["A"])
+    al.new(dark_mr.outputs["Result"], mul_c.inputs["B"])
+    al.new(mul_c.outputs["Result"], a_bsdf.inputs["Base Color"])
+else:
+    col_r = an.new("ShaderNodeValToRGB")
+    col_r.color_ramp.elements[0].color = (0.045, 0.048, 0.052, 1.0)
+    col_r.color_ramp.elements[1].color = (0.015, 0.017, 0.020, 1.0)
+    al.new(pud_mr.outputs["Result"], col_r.inputs["Fac"])
+    al.new(col_r.outputs["Color"], a_bsdf.inputs["Base Color"])
+
+rough_mix = an.new("ShaderNodeMapRange")
+rough_mix.clamp = True
+rough_mix.inputs["To Min"].default_value = 0.40
+rough_mix.inputs["To Max"].default_value = 0.018
+al.new(pud_mr.outputs["Result"], rough_mix.inputs["Value"])
+al.new(rough_mix.outputs["Result"], a_bsdf.inputs["Roughness"])
+
+coat_mr = an.new("ShaderNodeMapRange")
+coat_mr.clamp = True
+coat_mr.inputs["To Min"].default_value = 0.45
+coat_mr.inputs["To Max"].default_value = 1.0
+al.new(pud_mr.outputs["Result"], coat_mr.inputs["Value"])
+al.new(coat_mr.outputs["Result"], a_bsdf.inputs["Coat Weight"])
+
+coat_rmr = an.new("ShaderNodeMapRange")
+coat_rmr.clamp = True
+coat_rmr.inputs["To Min"].default_value = 0.11
+coat_rmr.inputs["To Max"].default_value = 0.015
+al.new(pud_mr.outputs["Result"], coat_rmr.inputs["Value"])
+al.new(coat_rmr.outputs["Result"], a_bsdf.inputs["Coat Roughness"])
+
+asp_nor = load_img("asphalt_01_nor_gl_2k.jpg", 'Non-Color')
+nor_str = an.new("ShaderNodeMapRange")
+nor_str.clamp = True
+nor_str.inputs["To Min"].default_value = 1.05
+nor_str.inputs["To Max"].default_value = 0.06
+al.new(pud_mr.outputs["Result"], nor_str.inputs["Value"])
+
+if asp_nor is not None:
+    t_nor = an.new("ShaderNodeTexImage")
+    t_nor.image = asp_nor
+    t_nor.projection = 'BOX'
+    al.new(a_map.outputs["Vector"], t_nor.inputs["Vector"])
+    nmap = an.new("ShaderNodeNormalMap")
+    al.new(nor_str.outputs["Result"], nmap.inputs["Strength"])
+    al.new(t_nor.outputs["Color"], nmap.inputs["Color"])
+    al.new(nmap.outputs["Normal"], a_bsdf.inputs["Normal"])
+
+vor_rip = an.new("ShaderNodeTexVoronoi")
+vor_rip.feature = 'DISTANCE_TO_EDGE'
+vor_rip.inputs["Scale"].default_value = 14.0
+rip_bump = an.new("ShaderNodeBump")
+rip_bump.inputs["Strength"].default_value = 0.04
+rip_bump.inputs["Distance"].default_value = 0.005
+al.new(a_tc.outputs["Object"], vor_rip.inputs["Vector"])
+al.new(vor_rip.outputs["Distance"], rip_bump.inputs["Height"])
+al.new(rip_bump.outputs["Normal"], a_bsdf.inputs["Coat Normal"])
+al.new(a_bsdf.outputs["BSDF"], a_out.inputs["Surface"])
+
+# 2B. Weathered Concrete / Stone Facade with CC0 2K Maps + AO Crevice Grime + Vertical Rain Streaks
+def make_facade_mat(name, diff_file, rough_file, nor_file, tint=(0.68, 0.74, 0.72, 1.0), scale=0.28):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    n = m.node_tree.nodes; l = m.node_tree.links; n.clear()
+    o = n.new("ShaderNodeOutputMaterial")
+    b = n.new("ShaderNodeBsdfPrincipled")
+    b.inputs["Metallic"].default_value = 0.08
+
+    tc_f = n.new("ShaderNodeTexCoord")
+    mp = n.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (scale, scale, scale)
+    l.new(tc_f.outputs["Object"], mp.inputs["Vector"])
+
+    mp_st = n.new("ShaderNodeMapping")
+    mp_st.inputs["Scale"].default_value = (2.8, 2.8, 0.18)
+    ns_st = n.new("ShaderNodeTexNoise")
+    ns_st.inputs["Scale"].default_value = 1.4
+    ns_st.inputs["Detail"].default_value = 6.0
+    ns_st.inputs["Roughness"].default_value = 0.65
+    cr_st = n.new("ShaderNodeValToRGB")
+    cr_st.color_ramp.elements[0].position = 0.36
+    cr_st.color_ramp.elements[0].color = (0.48, 0.50, 0.52, 1.0)
+    cr_st.color_ramp.elements[1].position = 0.66
+    cr_st.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+    l.new(tc_f.outputs["Object"], mp_st.inputs["Vector"])
+    l.new(mp_st.outputs["Vector"], ns_st.inputs["Vector"])
+    l.new(ns_st.outputs["Fac"], cr_st.inputs["Fac"])
+
+    ao = n.new("ShaderNodeAmbientOcclusion")
+    ao.samples = 8
+    ao.inputs["Distance"].default_value = 1.2
+    ao_cr = n.new("ShaderNodeValToRGB")
+    ao_cr.color_ramp.elements[0].position = 0.22
+    ao_cr.color_ramp.elements[0].color = (0.28, 0.30, 0.32, 1.0)
+    ao_cr.color_ramp.elements[1].position = 0.82
+    ao_cr.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+    l.new(ao.outputs["AO"], ao_cr.inputs["Fac"])
+
+    img_d = load_img(diff_file, 'sRGB')
+    mix1 = n.new("ShaderNodeMix")
+    mix1.data_type = 'RGBA'; mix1.blend_type = 'MULTIPLY'; mix1.inputs["Factor"].default_value = 1.0
+    mix1.inputs["B"].default_value = tint
+    if img_d is not None:
+        td = n.new("ShaderNodeTexImage")
+        td.image = img_d; td.projection = 'BOX'; td.projection_blend = 0.2
+        l.new(mp.outputs["Vector"], td.inputs["Vector"])
+        l.new(td.outputs["Color"], mix1.inputs["A"])
+    else:
+        mix1.inputs["A"].default_value = (0.14, 0.15, 0.15, 1.0)
+
+    mix2 = n.new("ShaderNodeMix")
+    mix2.data_type = 'RGBA'; mix2.blend_type = 'MULTIPLY'; mix2.inputs["Factor"].default_value = 1.0
+    l.new(mix1.outputs["Result"], mix2.inputs["A"])
+    l.new(cr_st.outputs["Color"], mix2.inputs["B"])
+
+    mix3 = n.new("ShaderNodeMix")
+    mix3.data_type = 'RGBA'; mix3.blend_type = 'MULTIPLY'; mix3.inputs["Factor"].default_value = 1.0
+    l.new(mix2.outputs["Result"], mix3.inputs["A"])
+    l.new(ao_cr.outputs["Color"], mix3.inputs["B"])
+    l.new(mix3.outputs["Result"], b.inputs["Base Color"])
+
+    img_r = load_img(rough_file, 'Non-Color')
+    if img_r is not None:
+        tr = n.new("ShaderNodeTexImage")
+        tr.image = img_r; tr.projection = 'BOX'; tr.projection_blend = 0.2
+        l.new(mp.outputs["Vector"], tr.inputs["Vector"])
+        rmul = n.new("ShaderNodeMath")
+        rmul.operation = 'MULTIPLY'
+        rmul.inputs[1].default_value = 0.72
+        l.new(tr.outputs["Color"], rmul.inputs[0])
+        l.new(rmul.outputs["Value"], b.inputs["Roughness"])
+    else:
+        b.inputs["Roughness"].default_value = 0.48
+
+    img_n = load_img(nor_file, 'Non-Color')
+    if img_n is not None:
+        tn = n.new("ShaderNodeTexImage")
+        tn.image = img_n; tn.projection = 'BOX'; tn.projection_blend = 0.2
+        l.new(mp.outputs["Vector"], tn.inputs["Vector"])
+        nm = n.new("ShaderNodeNormalMap")
+        nm.inputs["Strength"].default_value = 0.9
+        l.new(tn.outputs["Color"], nm.inputs["Color"])
+        l.new(nm.outputs["Normal"], b.inputs["Normal"])
+
+    l.new(b.outputs["BSDF"], o.inputs["Surface"])
+    return m
+
+mat_stone_dark = make_facade_mat("DecoStoneDark", "brushed_concrete_diff_2k.jpg", "brushed_concrete_rough_2k.jpg", "brushed_concrete_nor_gl_2k.jpg", (0.28, 0.34, 0.34, 1.0), 0.26)
+mat_stone_warm = make_facade_mat("DecoStoneWarm", "concrete_wall_006_diff_2k.jpg", "concrete_wall_006_rough_2k.jpg", "concrete_wall_006_nor_gl_2k.jpg", (0.36, 0.33, 0.28, 1.0), 0.24)
+mat_sidewalk = make_facade_mat("WetSidewalk", "brushed_concrete_diff_2k.jpg", "brushed_concrete_rough_2k.jpg", "brushed_concrete_nor_gl_2k.jpg", (0.20, 0.22, 0.23, 1.0), 0.35)
+mat_steel = make_facade_mat("WeatheredSteel", "metal_plate_02_diff_2k.jpg", "metal_plate_02_rough_2k.jpg", "metal_plate_02_nor_gl_2k.jpg", (0.14, 0.16, 0.19, 1.0), 0.45)
+mat_steel.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.85
+
+mat_glass = bpy.data.materials.new("StorefrontGlass")
+mat_glass.use_nodes = True
+gn = mat_glass.node_tree.nodes; gl = mat_glass.node_tree.links; gn.clear()
+go = gn.new("ShaderNodeOutputMaterial")
+gm = gn.new("ShaderNodeMixShader")
+gm.inputs["Fac"].default_value = 0.26
+gtr = gn.new("ShaderNodeBsdfTransparent")
+ggl = gn.new("ShaderNodeBsdfGlossy")
+ggl.inputs["Color"].default_value = (0.72, 0.90, 0.92, 1.0)
+ggl.inputs["Roughness"].default_value = 0.04
+gl.new(gtr.outputs["BSDF"], gm.inputs[1])
+gl.new(ggl.outputs["BSDF"], gm.inputs[2])
+gl.new(gm.outputs["Shader"], go.inputs["Surface"])
+
+mat_win_amber = make_emissive("WinAmber", (1.0, 0.62, 0.24, 1.0), 4.8, 2.6)
+mat_win_warm = make_emissive("WinWarm", (1.0, 0.80, 0.48, 1.0), 3.6, 2.0)
+mat_win_teal = make_emissive("WinTeal", (0.14, 0.90, 0.78, 1.0), 4.2, 2.4)
+mat_win_cyan = make_emissive("WinCyan", (0.24, 0.78, 1.0, 1.0), 4.0, 2.2)
+mat_win_dark = bpy.data.materials.new("WinDarkGlass")
+mat_win_dark.use_nodes = True
+wdb = mat_win_dark.node_tree.nodes.get("Principled BSDF")
+wdb.inputs["Base Color"].default_value = (0.012, 0.018, 0.025, 1.0)
+wdb.inputs["Metallic"].default_value = 0.55
+wdb.inputs["Roughness"].default_value = 0.06
+
+mat_neon_emerald = make_emissive("NeonEmerald", (0.10, 1.0, 0.72, 1.0), 12.0, 5.0)
+mat_neon_coral = make_emissive("NeonCoral", (1.0, 0.22, 0.12, 1.0), 13.0, 5.0)
+mat_neon_cyan = make_emissive("NeonCyan", (0.22, 0.86, 1.0, 1.0), 16.0, 6.0)
+mat_neon_gold = make_emissive("NeonGold", (1.0, 0.72, 0.24, 1.0), 14.0, 5.0)
+mat_lamp_globe = make_emissive("StreetLampGlobe", (1.0, 0.78, 0.40, 1.0), 18.0, 4.0)
+mat_headlight = make_emissive("CarHeadlight", (0.88, 0.96, 1.0, 1.0), 26.0, 4.0)
+mat_taillight = make_emissive("CarTaillight", (1.0, 0.07, 0.04, 1.0), 18.0, 4.0)
+
+def make_car_paint(name, rgba):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = rgba
+    b.inputs["Metallic"].default_value = 0.82
+    b.inputs["Roughness"].default_value = 0.18
+    b.inputs["Coat Weight"].default_value = 1.0
+    b.inputs["Coat Roughness"].default_value = 0.025
+    b.inputs["Coat IOR"].default_value = 1.5
+    return m
+
+mat_car_emerald = make_car_paint("CarEmerald", (0.022, 0.11, 0.065, 1.0))
+mat_car_midnight = make_car_paint("CarMidnight", (0.018, 0.032, 0.085, 1.0))
+mat_car_obsidian = make_car_paint("CarObsidian", (0.018, 0.018, 0.022, 1.0))
+mat_car_burgundy = make_car_paint("CarBurgundy", (0.14, 0.020, 0.025, 1.0))
+
+mat_rubber = bpy.data.materials.new("TireRubber")
+mat_rubber.use_nodes = True
+mat_rubber.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.022, 0.022, 0.025, 1.0)
+mat_rubber.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value = 0.70
+
+mat_chrome = bpy.data.materials.new("ChromeTrim")
+mat_chrome.use_nodes = True
+mat_chrome.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.86, 0.88, 0.92, 1.0)
+mat_chrome.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = 1.0
+mat_chrome.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value = 0.08
+
+mat_coat = bpy.data.materials.new("WetWoolCoat")
+mat_coat.use_nodes = True
+cb = mat_coat.node_tree.nodes.get("Principled BSDF")
+cb.inputs["Base Color"].default_value = (0.020, 0.022, 0.026, 1.0)
+cb.inputs["Roughness"].default_value = 0.62
+cb.inputs["Sheen Weight"].default_value = 0.55
+cb.inputs["Coat Weight"].default_value = 0.35
+cb.inputs["Coat Roughness"].default_value = 0.16
+
+# === 3. PURE-BMESH GEOMETRY HELPERS ===
+def apply_box_uv(bm, tile_m=2.5):
+    uv_layer = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in f.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                loop[uv_layer].uv = (co.x / tile_m, co.y / tile_m)
+            elif ax >= ay:
+                loop[uv_layer].uv = (co.y / tile_m, co.z / tile_m)
+            else:
+                loop[uv_layer].uv = (co.x / tile_m, co.z / tile_m)
+
+def add_box(col, name, loc, size, mat, bevel=0.02):
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=size, verts=bm.verts)
+    if bevel > 0.0 and min(size) > 0.05:
+        off = min(bevel, min(size) * 0.16)
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=off, segments=2, profile=0.5, affect='EDGES', clamp_overlap=True)
+    apply_box_uv(bm)
+    bm.to_mesh(mesh); bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    obj.data.materials.append(mat)
+    col.objects.link(obj)
+    return obj
+
+def add_cyl(col, name, loc, rad, depth, mat, rot=(0,0,0), segs=16):
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segs, radius1=rad, radius2=rad, depth=depth)
+    for f in bm.faces:
+        f.smooth = True
+    apply_box_uv(bm)
+    bm.to_mesh(mesh); bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    obj.rotation_euler = rot
+    obj.data.materials.append(mat)
+    col.objects.link(obj)
+    return obj
+
+def add_light(col, name, ltype, loc, energy, color, size=1.0, rot=(0,0,0), spot_size=1.2):
+    ld = bpy.data.lights.new(name, type=ltype)
+    ld.energy = energy; ld.color = color
+    if ltype == 'AREA':
+        ld.size = size
+    elif ltype == 'POINT':
+        ld.shadow_soft_size = size
+    elif ltype == 'SPOT':
+        ld.shadow_soft_size = size
+        ld.spot_size = spot_size
+        ld.spot_blend = 0.45
+    lo = bpy.data.objects.new(name, ld)
+    lo.location = loc
+    lo.rotation_euler = rot
+    col.objects.link(lo)
+    return lo
+
+def add_3d_neon_text(col, name, text_str, loc, rot_deg, size, mat):
+    fc = bpy.data.curves.new(name, type='FONT')
+    fc.body = text_str
+    fc.size = size
+    fc.extrude = 0.045
+    fc.bevel_depth = 0.010
+    fc.bevel_resolution = 2
+    fc.align_x = 'CENTER'
+    fc.align_y = 'CENTER'
+    fo = bpy.data.objects.new(name, fc)
+    fo.location = loc
+    fo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+    fo.data.materials.append(mat)
+    col.objects.link(fo)
+    return fo
+
+def add_catenary_cable(col, name, p0, p1, sag, mat, radius=0.016):
+    cd = bpy.data.curves.new(name, type='CURVE')
+    cd.dimensions = '3D'
+    cd.bevel_depth = radius
+    cd.bevel_resolution = 1
+    sp = cd.splines.new('POLY')
+    n_pts = 14
+    sp.points.add(n_pts - 1)
+    v0, v1 = Vector(p0), Vector(p1)
+    for k in range(n_pts):
+        u = k / float(n_pts - 1)
+        pt = v0.lerp(v1, u)
+        x_norm = (u - 0.5) * 2.0
+        pt.z -= sag * (1.0 - (math.cosh(x_norm * 1.35) - 1.0) / (math.cosh(1.35) - 1.0))
+        sp.points[k].co = (pt.x, pt.y, pt.z, 1.0)
+    co = bpy.data.objects.new(name, cd)
+    co.data.materials.append(mat)
+    col.objects.link(co)
+    return co
+
+# === 4. PROCEDURAL PIL BILLBOARD TEXTURES ===
+billboard_mats = []
+try:
+    from PIL import Image, ImageDraw, ImageFilter
+    specs = [
+        ("BLISS\nSHOP", (12, 34, 34), (40, 255, 200), (255, 190, 90)),
+        ("CYBER\nPUNK", (14, 22, 42), (70, 215, 255), (255, 80, 60)),
+        ("NOIR\nHOTEL", (36, 14, 14), (255, 95, 65), (255, 220, 140)),
+        ("NEXUS\n2077",  (10, 28, 36), (60, 240, 255), (120, 255, 190)),
+    ]
+    os.makedirs("/tmp/billboards", exist_ok=True)
+    for idx_b, (label, bg, c1, c2) in enumerate(specs):
+        W, H = 512, 1024
+        im = Image.new("RGB", (W, H), bg)
+        dr = ImageDraw.Draw(im)
+        for yy in range(0, H, 12):
+            dr.line([(0, yy), (W, yy)], fill=(bg[0]+8, bg[1]+10, bg[2]+12), width=2)
+        dr.rectangle([20, 20, W-20, H-20], outline=c1, width=10)
+        dr.rectangle([42, 42, W-42, H-42], outline=c2, width=4)
+        dr.ellipse([110, 130, 402, 422], outline=c1, width=12)
+        dr.ellipse([160, 180, 352, 372], outline=c2, width=6)
+        for yy in range(470, 930, 68):
+            dr.rectangle([75, yy, W-75, yy+26], fill=c1 if (yy//68)%2==0 else c2)
+        glow = im.filter(ImageFilter.GaussianBlur(10))
+        im = Image.blend(im, glow, 0.35)
+        fpath = f"/tmp/billboards/bb_{idx_b}.png"
+        im.save(fpath)
+        m = bpy.data.materials.new(f"BillboardMat_{idx_b}")
+        m.use_nodes = True
+        bn = m.node_tree.nodes; bl = m.node_tree.links; bn.clear()
+        bo = bn.new("ShaderNodeOutputMaterial")
+        be = bn.new("ShaderNodeEmission")
+        be.inputs["Strength"].default_value = 7.5
+        ti = bn.new("ShaderNodeTexImage")
+        ti.image = bpy.data.images.load(fpath)
+        bl.new(ti.outputs["Color"], be.inputs["Color"])
+        bl.new(be.outputs["Emission"], bo.inputs["Surface"])
+        billboard_mats.append(m)
+except Exception as e:
+    print(f"[INFO] Pillow billboard fallback: {e}", flush=True)
+    billboard_mats = [mat_neon_emerald, mat_neon_cyan, mat_neon_coral, mat_neon_gold]
+
+street_col = bpy.data.collections.new("AAA_CyberpunkBoulevard")
+scene.collection.children.link(street_col)
+
+# === 5. RAIN-SLICKED BOULEVARD, SIDEWALKS & MANHOLES ===
+add_box(street_col, "WetBoulevard", (0.0, 38.0, -0.15), (12.4, 104.0, 0.30), mat_asphalt, bevel=0.0)
+for side in (-1, 1):
+    add_box(street_col, f"Sidewalk_{side}", (side * 8.4, 38.0, 0.0), (4.8, 104.0, 0.36), mat_sidewalk, bevel=0.04)
+    for by in range(3, 62, 6):
+        add_cyl(street_col, f"Bollard_{side}_{by}", (side * 6.1, by, 0.56), 0.075, 0.76, mat_steel, segs=10)
+
+for my in (6.5, 19.5, 34.5, 50.0):
+    add_cyl(street_col, f"Manhole_{my}", (-1.4 if int(my) % 2 == 0 else 1.5, my, 0.008), 0.44, 0.02, mat_steel, segs=20)
+
+# === 6. MULTI-DEPTH NEO-NOIR / CYBERPUNK CANYON ARCHITECTURE ===
+neon_palette = [
+    (mat_neon_emerald, (0.12, 1.0, 0.72), "BLISS SHOP"),
+    (mat_neon_coral,   (1.0, 0.24, 0.14), "NOIR HOTEL"),
+    (mat_neon_cyan,    (0.20, 0.85, 1.0), "CYBERPUNK"),
+    (mat_neon_gold,    (1.0, 0.70, 0.22), "ARCADE 24H"),
+]
+
+for side in (-1, 1):
+    y_cursor = -2.0
+    for b_idx in range(7):
+        b_len = rng.uniform(8.4, 10.0)
+        b_h = rng.uniform(24.0, 36.0)
+        b_depth = 8.0
+        xc_front = side * 9.8
+        xc_center = xc_front + side * (b_depth * 0.5)
+        yc = y_cursor + b_len * 0.5
+        stone_m = mat_stone_dark if (b_idx + (0 if side < 0 else 1)) % 2 == 0 else mat_stone_warm
+
+        add_box(street_col, f"BldgCore_{side}_{b_idx}",
+                (xc_center + side * 0.95, yc, b_h * 0.5),
+                (b_depth, b_len - 0.15, b_h), stone_m, bevel=0.05)
+
+        n_bays = 3
+        bay_w = b_len / n_bays
+        for k in range(n_bays + 1):
+            py = y_cursor + k * bay_w
+            add_box(street_col, f"Pilaster_{side}_{b_idx}_{k}",
+                    (xc_front + side * 0.20, py, b_h * 0.5),
+                    (1.05, 0.62, b_h), stone_m, bevel=0.04)
+            add_box(street_col, f"Flute_{side}_{b_idx}_{k}",
+                    (xc_front - side * 0.30, py, b_h * 0.5),
+                    (0.12, 0.22, b_h - 1.0), mat_steel, bevel=0.015)
+
+        for cz, ov in ((4.7, 1.35), (5.25, 1.10), (14.2, 1.20), (b_h - 0.6, 1.45)):
+            if cz < b_h:
+                add_box(street_col, f"Cornice_{side}_{b_idx}_{int(cz)}",
+                        (xc_front + side * 0.10, yc, cz),
+                        (ov, b_len + 0.15, 0.44), stone_m, bevel=0.04)
+
+        for k in range(n_bays):
+            by_c = y_cursor + (k + 0.5) * bay_w
+            is_emerald_shop = (side == -1 and b_idx in (0, 1))
+            int_mat = mat_win_teal if is_emerald_shop else (mat_win_amber if rng.random() < 0.72 else mat_win_warm)
+            add_box(street_col, f"ShopInt_{side}_{b_idx}_{k}",
+                    (xc_front + side * 0.88, by_c, 2.35),
+                    (0.12, bay_w - 0.68, 4.0), int_mat, bevel=0.0)
+            add_box(street_col, f"ShopCounter_{side}_{b_idx}_{k}",
+                    (xc_front + side * 0.55, by_c, 1.05),
+                    (0.45, bay_w - 0.90, 1.15), mat_steel, bevel=0.02)
+            add_box(street_col, f"ShopArchBar_{side}_{b_idx}_{k}",
+                    (xc_front + side * 0.22, by_c, 3.60),
+                    (0.14, bay_w - 0.58, 0.12), mat_steel, bevel=0.01)
+            for m_off in (-0.28, 0.0, 0.28):
+                add_box(street_col, f"Mullion_{side}_{b_idx}_{k}_{m_off:.1f}",
+                        (xc_front + side * 0.22, by_c + m_off * bay_w, 2.35),
+                        (0.09, 0.07, 4.25), mat_steel, bevel=0.0)
+            add_box(street_col, f"Glass_{side}_{b_idx}_{k}",
+                    (xc_front + side * 0.25, by_c, 2.35),
+                    (0.03, bay_w - 0.62, 4.20), mat_glass, bevel=0.0)
+
+        if b_idx < 5:
+            sp_col = (0.16, 0.98, 0.78) if (side == -1 and b_idx in (0, 1)) else (1.0, 0.68, 0.34)
+            add_light(street_col, f"ShopSpill_{side}_{b_idx}", 'AREA',
+                      (xc_front - side * 0.35, yc, 2.8),
+                      energy=380.0, color=sp_col, size=2.6,
+                      rot=(math.radians(78), 0, math.radians(-90 if side > 0 else 90)))
+
+        n_floors = int((b_h - 6.2) // 3.3)
+        for fl in range(n_floors):
+            fz = 6.8 + fl * 3.3
+            for k in range(n_bays):
+                by_c = y_cursor + (k + 0.5) * bay_w
+                add_box(street_col, f"Sill_{side}_{b_idx}_{fl}_{k}",
+                        (xc_front + side * 0.22, by_c, fz - 1.08),
+                        (0.58, bay_w - 0.66, 0.16), stone_m, bevel=0.02)
+                r_lit = rng.random()
+                wm = mat_win_amber if r_lit < 0.22 else (mat_win_warm if r_lit < 0.32 else (mat_win_cyan if r_lit < 0.38 else mat_win_dark))
+                add_box(street_col, f"UpWin_{side}_{b_idx}_{fl}_{k}",
+                        (xc_front + side * 0.60, by_c, fz),
+                        (0.10, bay_w - 0.80, 2.05), wm, bevel=0.0)
+                add_box(street_col, f"UpMul_{side}_{b_idx}_{fl}_{k}",
+                        (xc_front + side * 0.45, by_c, fz),
+                        (0.08, 0.06, 2.05), mat_steel, bevel=0.0)
+
+        if b_idx in (0, 1, 2, 3, 4):
+            n_mat, n_col, n_text = neon_palette[(b_idx + (0 if side < 0 else 2)) % len(neon_palette)]
+            add_3d_neon_text(
+                street_col, f"NeonText_{side}_{b_idx}", n_text,
+                (xc_front - side * 0.42, yc, 5.15),
+                (90.0, 0.0, 90.0 if side < 0 else -90.0),
+                0.72, n_mat
+            )
+            if b_idx in (1, 2, 3):
+                bb_mat = billboard_mats[(b_idx + (0 if side < 0 else 1)) % len(billboard_mats)]
+                sv_y = y_cursor + b_len * 0.72
+                sv_z = 10.2 + (b_idx % 2) * 2.4
+                sv_h = 5.0
+                for bz_off in (-1.8, 1.8):
+                    add_box(street_col, f"SignBrk_{side}_{b_idx}_{int(bz_off)}",
+                            (xc_front - side * 0.55, sv_y, sv_z + bz_off),
+                            (1.25, 0.10, 0.10), mat_steel, bevel=0.01)
+                add_box(street_col, f"BladeBox_{side}_{b_idx}",
+                        (xc_front - side * 1.20, sv_y, sv_z),
+                        (0.85, 0.30, sv_h), mat_steel, bevel=0.03)
+                add_box(street_col, f"BladeFace_{side}_{b_idx}",
+                        (xc_front - side * 1.20, sv_y, sv_z),
+                        (0.72, 0.36, sv_h - 0.28), bb_mat, bevel=0.0)
+                add_light(street_col, f"NeonPt_{side}_{b_idx}", 'POINT',
+                          (xc_front - side * 1.7, sv_y, sv_z),
+                          energy=480.0, color=n_col, size=0.85)
+
+        if (b_idx + (0 if side < 0 else 1)) % 2 == 1 and b_idx < 5:
+            fe_y = y_cursor + b_len * 0.32
+            for fl_fe in range(4):
+                fz_fe = 6.2 + fl_fe * 3.3
+                add_box(street_col, f"FireDeck_{side}_{b_idx}_{fl_fe}",
+                        (xc_front - side * 0.55, fe_y, fz_fe),
+                        (1.15, 2.9, 0.08), mat_steel, bevel=0.01)
+                add_box(street_col, f"FireRail_{side}_{b_idx}_{fl_fe}",
+                        (xc_front - side * 1.10, fe_y, fz_fe + 0.96),
+                        (0.06, 2.9, 0.06), mat_steel, bevel=0.0)
+                for py_off in (-1.35, 0.0, 1.35):
+                    add_box(street_col, f"FirePost_{side}_{b_idx}_{fl_fe}_{py_off:.1f}",
+                            (xc_front - side * 1.10, fe_y + py_off, fz_fe + 0.48),
+                            (0.05, 0.05, 0.96), mat_steel, bevel=0.0)
+            add_box(street_col, f"ACUnit_{side}_{b_idx}",
+                    (xc_front - side * 0.32, y_cursor + b_len * 0.85, 6.4),
+                    (0.55, 0.95, 0.68), mat_steel, bevel=0.03)
+            add_cyl(street_col, f"Pipe_{side}_{b_idx}",
+                    (xc_front - side * 0.14, y_cursor + 0.55, b_h * 0.45),
+                    0.09, b_h * 0.88, mat_steel, segs=8)
+
+        y_cursor += b_len + 0.35
+
+for cy, cz in ((12.0, 11.5), (21.0, 14.2), (29.0, 13.0), (44.0, 15.5)):
+    add_catenary_cable(street_col, f"Cable_{int(cy)}", (-9.6, cy, cz), (9.6, cy + 2.5, cz - 0.6), 1.4, mat_steel, 0.018)
+
+# === 7. OVERHEAD SKYBRIDGE + ELEVATED MONORAIL + GLOWING ROSE-CLOCK MEGASTRUCTURE ===
+bridge_y, bridge_z = 38.0, 17.0
+add_box(street_col, "SkybridgeDeck", (0.0, bridge_y, bridge_z), (21.0, 4.2, 1.1), mat_steel, bevel=0.05)
+add_box(street_col, "SkybridgeRoof", (0.0, bridge_y, bridge_z + 3.4), (21.0, 4.4, 0.65), mat_steel, bevel=0.05)
+add_box(street_col, "SkybridgeGlass", (0.0, bridge_y - 2.05, bridge_z + 1.75), (19.0, 0.12, 2.1), mat_win_cyan, bevel=0.0)
+for tx in range(-9, 10, 2):
+    add_box(street_col, f"BridgeRib_{tx}", (tx, bridge_y - 2.14, bridge_z + 1.75), (0.28, 0.26, 3.6), mat_steel, bevel=0.02)
+
+add_box(street_col, "ViaductBeam", (0.0, 33.5, 11.6), (21.5, 1.6, 0.75), mat_steel, bevel=0.04)
+train = add_box(street_col, "CyberMonorail", (-15.0, 33.5, 12.8), (11.5, 1.45, 1.55), mat_steel, bevel=0.10)
+train_win = add_box(street_col, "CyberMonorailWin", (0.0, -0.74, 0.10), (10.4, 0.08, 0.55), mat_neon_cyan, bevel=0.0)
+train_win.parent = train
+train.location.x = -14.5
+train.keyframe_insert(data_path="location", frame=1)
+train.location.x = 14.5
+train.keyframe_insert(data_path="location", frame=96)
+
+ct_y = 66.0
+add_box(street_col, "ClockTowerBase", (0.0, ct_y, 19.0), (15.0, 10.0, 38.0), mat_stone_dark, bevel=0.08)
+add_box(street_col, "ClockTowerCrown", (0.0, ct_y, 44.0), (10.2, 8.0, 14.0), mat_stone_dark, bevel=0.08)
+for rx in (-5.8, -3.4, 3.4, 5.8):
+    add_box(street_col, f"TowerRib_{rx}", (rx, ct_y - 5.1, 19.0), (0.68, 0.58, 37.0), mat_stone_warm, bevel=0.04)
+
+add_box(street_col, "GrandPortalGlow", (0.0, ct_y - 5.05, 3.8), (5.6, 0.25, 7.2), mat_neon_cyan, bevel=0.0)
+add_light(street_col, "VanishingMistLight", 'AREA', (0.0, ct_y - 7.8, 5.2),
+          energy=7500.0, color=(1.0, 0.78, 0.46), size=6.5, rot=(math.radians(82), 0, 0))
+
+add_cyl(street_col, "ClockRim", (0.0, ct_y - 5.18, 15.0), 4.15, 0.48, mat_steel, rot=(math.radians(90), 0, 0), segs=36)
+add_cyl(street_col, "ClockGlowFace", (0.0, ct_y - 5.12, 15.0), 3.85, 0.20, mat_win_amber, rot=(math.radians(90), 0, 0), segs=36)
+for sp_a in range(12):
+    spoke = add_box(street_col, f"ClockSpoke_{sp_a}", (0.0, ct_y - 5.28, 15.0), (0.14, 0.16, 7.7), mat_steel, bevel=0.0)
+    spoke.rotation_euler = (0.0, sp_a * math.tau / 12.0, 0.0)
+add_cyl(street_col, "ClockInnerRing", (0.0, ct_y - 5.30, 15.0), 2.0, 0.18, mat_steel, rot=(math.radians(90), 0, 0), segs=24)
+for wz in (23.0, 27.5, 32.0):
+    add_box(street_col, f"TowerWinBand_{int(wz)}", (0.0, ct_y - 5.08, wz), (6.0, 0.15, 2.2), mat_win_warm, bevel=0.0)
+
+# === 8. ORNATE STREETLAMPS ===
+for side in (-1, 1):
+    for ly in (8.0, 22.0, 36.0, 50.0):
+        lx = side * 6.05
+        add_cyl(street_col, f"LampPost_{side}_{int(ly)}", (lx, ly, 2.85), 0.075, 5.7, mat_steel, segs=10)
+        add_box(street_col, f"LampArm_{side}_{int(ly)}", (lx - side * 0.55, ly, 5.55), (1.15, 0.08, 0.08), mat_steel, bevel=0.01)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.22, location=(lx - side * 0.98, ly, 5.35))
+        globe = bpy.context.active_object
+        globe.data.materials.append(mat_lamp_globe)
+        add_light(street_col, f"LampLight_{side}_{int(ly)}", 'POINT',
+                  (lx - side * 0.98, ly, 5.02), energy=560.0, color=(1.0, 0.72, 0.36), size=0.35)
+
+# === 9. SCULPTED CURVED HERO VEHICLES ===
+def add_sculpted_hero_car(name, loc, yaw_deg, paint_mat):
+    car_col = bpy.data.collections.new(name)
+    street_col.children.link(car_col)
+    root = bpy.data.objects.new(f"{name}_Root", None)
+    root.location = loc
+    root.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
+    car_col.objects.link(root)
+
+    stations = [
+        (-2.24, [(0.0, 0.34), (0.72, 0.36), (0.86, 0.56), (0.84, 0.80), (0.58, 0.86), (0.0, 0.87)]),
+        (-1.85, [(0.0, 0.24), (0.86, 0.28), (0.98, 0.58), (0.94, 0.88), (0.72, 0.96), (0.0, 0.97)]),
+        (-1.25, [(0.0, 0.22), (0.90, 0.28), (1.02, 0.62), (0.94, 0.92), (0.70, 1.24), (0.0, 1.32)]),
+        (-0.35, [(0.0, 0.22), (0.90, 0.26), (0.98, 0.58), (0.92, 0.92), (0.68, 1.36), (0.0, 1.42)]),
+        ( 0.45, [(0.0, 0.22), (0.90, 0.26), (0.98, 0.58), (0.92, 0.92), (0.68, 1.32), (0.0, 1.38)]),
+        ( 1.05, [(0.0, 0.22), (0.90, 0.28), (1.02, 0.62), (0.94, 0.90), (0.76, 0.96), (0.0, 0.98)]),
+        ( 1.75, [(0.0, 0.24), (0.86, 0.28), (0.98, 0.58), (0.92, 0.82), (0.72, 0.88), (0.0, 0.90)]),
+        ( 2.22, [(0.0, 0.30), (0.74, 0.32), (0.88, 0.52), (0.84, 0.72), (0.60, 0.76), (0.0, 0.78)]),
+    ]
+    mesh = bpy.data.meshes.new(f"{name}_Shell")
+    bm = bmesh.new()
+    crease = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
+    rings = [[bm.verts.new((x, y, z)) for (x, z) in prof] for (y, prof) in stations]
+    n_p = len(rings[0])
+    for i in range(len(rings) - 1):
+        for j in range(n_p - 1):
+            f = bm.faces.new((rings[i][j], rings[i+1][j], rings[i+1][j+1], rings[i][j+1]))
+            f.smooth = True
+    for end_ring in (rings[0], list(reversed(rings[-1]))):
+        f = bm.faces.new(end_ring)
+        f.smooth = False
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for e in bm.edges:
+        v0, v1 = e.verts[0].co, e.verts[1].co
+        if v0.z < 0.30 and v1.z < 0.30:
+            e[crease] = 0.75
+    bm.to_mesh(mesh); bm.free()
+
+    body = bpy.data.objects.new(f"{name}_Shell", mesh)
+    body.data.materials.append(paint_mat)
+    body.parent = root
+    car_col.objects.link(body)
+    mir = body.modifiers.new("Mirror", 'MIRROR')
+    mir.use_axis[0] = True; mir.use_clip = True; mir.merge_threshold = 0.002
+    sub = body.modifiers.new("Subsurf", 'SUBSURF')
+    sub.levels = 2; sub.render_levels = 3
+
+    def cpart(pname, ploc, psize, pmat, bev=0.04):
+        o = add_box(car_col, f"{name}_{pname}", ploc, psize, pmat, bevel=bev)
+        o.parent = root
+        return o
+
+    cpart("GlassR", (0.0, -1.08, 1.14), (1.32, 0.38, 0.36), mat_win_dark, bev=0.06)
+    cpart("GlassF", (0.0, 0.85, 1.15), (1.36, 0.38, 0.36), mat_win_dark, bev=0.06)
+    cpart("TailBar", (0.0, -2.23, 0.68), (1.56, 0.08, 0.11), mat_taillight, bev=0.02)
+    cpart("BumperR", (0.0, -2.26, 0.36), (1.76, 0.14, 0.14), mat_chrome, bev=0.04)
+    cpart("BumperF", (0.0, 2.24, 0.34), (1.78, 0.14, 0.14), mat_chrome, bev=0.04)
+    for lx in (-0.66, 0.66):
+        cpart(f"Head_{lx}", (lx, 2.22, 0.60), (0.34, 0.09, 0.15), mat_headlight, bev=0.02)
+    for wx in (-0.94, 0.94):
+        for wy in (-1.36, 1.38):
+            w = add_cyl(car_col, f"{name}_Wheel_{wx}_{wy}", (wx, wy, 0.36), 0.37, 0.26, mat_rubber, rot=(0, math.radians(90), 0), segs=20)
+            w.parent = root
+            rim = add_cyl(car_col, f"{name}_Rim_{wx}_{wy}", (wx + (0.03 if wx > 0 else -0.03), wy, 0.36), 0.23, 0.24, mat_chrome, rot=(0, math.radians(90), 0), segs=16)
+            rim.parent = root
+
+    tl = add_light(car_col, f"{name}_TailPool", 'POINT', (0.0, -2.65, 0.56), energy=110.0, color=(1.0, 0.08, 0.05), size=0.35)
+    tl.parent = root
+    hl = add_light(car_col, f"{name}_HeadBeam", 'SPOT', (0.0, 2.45, 0.65), energy=750.0, color=(0.88, 0.96, 1.0), size=0.25, rot=(math.radians(-82), 0, 0), spot_size=0.95)
+    hl.parent = root
+    return root
+
+add_sculpted_hero_car("HeroCar_RightFG", (3.65, 7.2, 0.0), -11.0, mat_car_obsidian)
+add_sculpted_hero_car("HeroCar_MidRight", (1.60, 16.5, 0.0), 2.0, mat_car_emerald)
+add_sculpted_hero_car("HeroCar_LeftFG", (-4.15, 6.2, 0.0), 13.0, mat_car_midnight)
+add_sculpted_hero_car("HeroCar_MidLeft", (-2.75, 22.5, 0.0), -4.0, mat_car_burgundy)
+add_sculpted_hero_car("HeroCar_FarCenter", (1.90, 31.5, 0.0), 0.0, mat_car_midnight)
+
+# === 10. LOFTED SUBSURF BACKLIT TRENCHCOAT SILHOUETTE ===
+walker = bpy.data.objects.new("WalkerRoot", None)
+walker.location = (-0.55, 15.0, 0.0)
+street_col.objects.link(walker)
+
+coat_mesh = bpy.data.meshes.new("WalkerTrenchcoat")
+bm_c = bmesh.new()
+coat_rings_spec = [
+    (0.44, 0.28, 0.19, 0.025),
+    (0.76, 0.23, 0.16, 0.012),
+    (1.08, 0.19, 0.14, 0.004),
+    (1.34, 0.24, 0.15, 0.002),
+    (1.48, 0.25, 0.13, 0.0),
+    (1.56, 0.11, 0.10, 0.0),
+]
+n_seg = 16
+c_rings = []
+for rz, rx, ry, rip in coat_rings_spec:
+    ring = []
+    for k in range(n_seg):
+        th = k * math.tau / n_seg
+        dr = 1.0 + rip * math.sin(5.0 * th)
+        ring.append(bm_c.verts.new((math.cos(th) * rx * dr, math.sin(th) * ry * dr, rz)))
+    c_rings.append(ring)
+for i in range(len(c_rings) - 1):
+    for k in range(n_seg):
+        kn = (k + 1) % n_seg
+        f = bm_c.faces.new((c_rings[i][k], c_rings[i][kn], c_rings[i+1][kn], c_rings[i+1][k]))
+        f.smooth = True
+bm_c.faces.new(c_rings[-1])
+bmesh.ops.recalc_face_normals(bm_c, faces=bm_c.faces)
+bm_c.to_mesh(coat_mesh); bm_c.free()
+coat_obj = bpy.data.objects.new("WalkerTrenchcoat", coat_mesh)
+coat_obj.data.materials.append(mat_coat)
+coat_obj.parent = walker
+street_col.objects.link(coat_obj)
+coat_obj.modifiers.new("Subsurf", 'SUBSURF').render_levels = 2
+
+leg_l = add_cyl(street_col, "WalkerLegL", (-0.11, 0.08, 0.36), 0.075, 0.72, mat_coat, rot=(math.radians(-16), 0, 0), segs=12)
+leg_l.parent = walker
+leg_r = add_cyl(street_col, "WalkerLegR", (0.11, -0.08, 0.36), 0.075, 0.72, mat_coat, rot=(math.radians(15), 0, 0), segs=12)
+leg_r.parent = walker
+bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=0.11, location=(0.0, 0.0, 1.67))
+whead = bpy.context.active_object
+whead.scale = (0.92, 1.0, 1.18)
+whead.data.materials.append(mat_coat)
+whead.parent = walker
+
+walker.keyframe_insert(data_path="location", frame=1)
+walker.location.y = 18.2
+walker.keyframe_insert(data_path="location", frame=96)
+
+# === 11. BOUNDED VOLUMETRIC STREET MIST ===
+mat_vol = bpy.data.materials.new("StreetVolumetricMist")
+mat_vol.use_nodes = True
+vn = mat_vol.node_tree.nodes; vl = mat_vol.node_tree.links; vn.clear()
+vo = vn.new("ShaderNodeOutputMaterial")
+pv = vn.new("ShaderNodeVolumePrincipled")
+pv.inputs["Color"].default_value = (0.78, 0.88, 0.84, 1.0)
+pv.inputs["Density"].default_value = 0.0075
+pv.inputs["Anisotropy"].default_value = 0.66
+vl.new(pv.outputs["Volume"], vo.inputs["Volume"])
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 34.0, 14.0))
+vol_box = bpy.context.active_object
+vol_box.scale = (26.0, 74.0, 32.0)
+vol_box.data.materials.append(mat_vol)
+
+# === 12. BLENDER 5.0.1 COMPOSITOR LOOKDEV ===
+try:
+    scene.render.use_compositing = True
+    scene.render.compositor_device = 'CPU'
+    ctree = bpy.data.node_groups.new("Cyberpunk_AAA_Comp", "CompositorNodeTree")
+    scene.compositing_node_group = ctree
+    cn, cl = ctree.nodes, ctree.links
+
+    rl = cn.new("CompositorNodeRLayers")
+    glare_fog = cn.new("CompositorNodeGlare")
+    if "Type" in glare_fog.inputs:
+        glare_fog.inputs["Type"].default_value = "Fog Glow"
+    if "Quality" in glare_fog.inputs:
+        glare_fog.inputs["Quality"].default_value = "High"
+    if "Threshold" in glare_fog.inputs:
+        glare_fog.inputs["Threshold"].default_value = 1.25
+    if "Size" in glare_fog.inputs:
+        glare_fog.inputs["Size"].default_value = 0.62
+    cl.new(rl.outputs["Image"], glare_fog.inputs["Image"])
+
+    glare_str = cn.new("CompositorNodeGlare")
+    if "Type" in glare_str.inputs:
+        glare_str.inputs["Type"].default_value = "Streaks"
+    if "Quality" in glare_str.inputs:
+        glare_str.inputs["Quality"].default_value = "High"
+    if "Threshold" in glare_str.inputs:
+        glare_str.inputs["Threshold"].default_value = 2.6
+    if "Streaks" in glare_str.inputs:
+        glare_str.inputs["Streaks"].default_value = 2
+    if "Angle Offset" in glare_str.inputs:
+        glare_str.inputs["Angle Offset"].default_value = 0.0
+    if "Fade" in glare_str.inputs:
+        glare_str.inputs["Fade"].default_value = 0.90
+    cl.new(glare_fog.outputs["Image"], glare_str.inputs["Image"])
+
+    lens = cn.new("CompositorNodeLensdist")
+    if "Distortion" in lens.inputs:
+        lens.inputs["Distortion"].default_value = -0.005
+    if "Dispersion" in lens.inputs:
+        lens.inputs["Dispersion"].default_value = 0.006
+    cl.new(glare_str.outputs["Image"], lens.inputs["Image"])
+
+    ctree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    cout = cn.new("NodeGroupOutput")
+    cl.new(lens.outputs["Image"], cout.inputs["Image"])
+    print("[COMP 5.0] Configured Fog Glow + Anamorphic Streaks + Lens Dispersion!", flush=True)
+except Exception as e:
+    print(f"[WARN] Compositor 5.0 note: {e}", flush=True)
+
+# === 13. CINEMATIC 30mm HUMAN-EYE-HEIGHT STEADICAM PUSH-IN ===
+cam_data = bpy.data.cameras.new("CyberpunkCinemaCam")
+cam_data.lens = 30.0
+cam_data.dof.use_dof = True
+cam_data.dof.focus_distance = 16.5
+cam_data.dof.aperture_fstop = 2.2
+cam_obj = bpy.data.objects.new("CyberpunkCinemaCam", cam_data)
+scene.collection.objects.link(cam_obj)
+scene.camera = cam_obj
+
+cam_obj.location = (0.0, -1.2, 1.55)
+cam_obj.rotation_euler = (math.radians(92.8), 0.0, 0.0)
+cam_obj.keyframe_insert(data_path="location", frame=1)
+cam_obj.keyframe_insert(data_path="rotation_euler", frame=1)
+
+cam_obj.location = (0.14, 4.4, 1.60)
+cam_obj.rotation_euler = (math.radians(93.4), 0.0, math.radians(-0.8))
+cam_obj.keyframe_insert(data_path="location", frame=96)
+cam_obj.keyframe_insert(data_path="rotation_euler", frame=96)
+
+print(f"[CYBERPUNK AAA C1] Rendering frames {start_f}..{end_f} -> {out_prefix}", flush=True)
+bpy.ops.render.render(animation=True)
+print(f"[CYBERPUNK AAA C1] Done frames {start_f}..{end_f}!", flush=True)
