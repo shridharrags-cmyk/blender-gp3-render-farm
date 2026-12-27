@@ -4,13 +4,11 @@ on:
   workflow_dispatch:
 
 permissions:
-
   contents: write
 
 jobs:
   render-shard:
-    runs-on:
-  workflow_dispatch: ubuntu-latest
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -80,8 +78,7 @@ jobs:
 
   stitch-and-release:
     needs: render-shard
-    runs-on:
-  workflow_dispatch: ubuntu-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Download All Shards
         uses: actions/download-artifact@v4

@@ -3,6 +3,8 @@ name: Render Blender 5.0.1 GP3 City (8-Shard Matrix)
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'scene_gp3_city_c3.py'
   workflow_dispatch:
 
 permissions:
