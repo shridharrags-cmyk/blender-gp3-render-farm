@@ -21,9 +21,9 @@ jobs:
       - name: Install Blender 5.0.1 & Runtime Libs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libglu1-mesa libsm6 libice6 libxkbcommon0 xz-utils
+          sudo apt-get install -y -qq libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libglu1-mesa libsm6 libice6 libxkbcommon0 xz-utils libegl1 libgles2 libgl1-mesa-dri libglx-mesa0 xvfb
           mkdir -p /tmp/blender
-          curl -L --fail -sS -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz"
+          curl -L --fail --retry 5 --retry-delay 3 -sS -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz"
           tar -xf /tmp/blender.tar.xz -C /tmp/blender
           echo "BLENDER_BIN=$(ls /tmp/blender/blender-*/blender | head -n 1)" >> $GITHUB_ENV
 
@@ -35,7 +35,7 @@ jobs:
           END=$((START + 23))
           echo "Rendering shard $SHARD_IDX: frames $START..$END"
           mkdir -p frames
-          "$BLENDER_BIN" --background --python-exit-code 1 --python scene_gp3_city_c3.py -- --start "$START" --end "$END" --out "$PWD/frames/frame_"
+          LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 "$BLENDER_BIN" --background --python-exit-code 1 --python scene_gp3_city_c3.py -- --start "$START" --end "$END" --out "$PWD/frames/frame_"
 
       - name: Upload Frame Shard
         uses: actions/upload-artifact@v4
