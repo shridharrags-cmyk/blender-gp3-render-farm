@@ -69,7 +69,7 @@ jobs:
           END=$((START + 11))
           mkdir -p /tmp/frames
           LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 \
-            /tmp/blender-5.0.1/blender -b --factory-startup \
+            /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
             -P scene_cyberpunk_aaa_c1.py -- \
             --start "$START" --end "$END" --out "/tmp/frames/frame_" --assets "/tmp/cc0_assets"
           ls -lh /tmp/frames/

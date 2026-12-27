@@ -19,7 +19,7 @@ scene = bpy.context.scene
 # === CYCLES 5.0.1 CPU STUDIO SETTINGS (8-SHARD GITHUB ACTIONS OPTIMIZED) ===
 scene.render.engine = 'CYCLES'
 scene.cycles.device = 'CPU'
-scene.cycles.threads_mode = 'AUTO'
+scene.render.threads_mode = 'AUTO'
 scene.cycles.samples = 48
 scene.cycles.use_adaptive_sampling = True
 scene.cycles.adaptive_threshold = 0.025
