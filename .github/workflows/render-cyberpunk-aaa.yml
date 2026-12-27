@@ -1,19 +1,16 @@
 name: Render AAA Cyberpunk Boulevard (8-Shard Matrix)
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'scene_cyberpunk_aaa_c1.py'
-      - '.github/workflows/render-cyberpunk-aaa.yml'
   workflow_dispatch:
 
 permissions:
+
   contents: write
 
 jobs:
   render-shard:
-    runs-on: ubuntu-latest
+    runs-on:
+  workflow_dispatch: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -83,7 +80,8 @@ jobs:
 
   stitch-and-release:
     needs: render-shard
-    runs-on: ubuntu-latest
+    runs-on:
+  workflow_dispatch: ubuntu-latest
     steps:
       - name: Download All Shards
         uses: actions/download-artifact@v4

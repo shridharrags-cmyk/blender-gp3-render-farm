@@ -1,0 +1,95 @@
+name: AAA Cyberpunk Lookdev Gate (4 Hero Keyframes)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'scene_cyberpunk_aaa_c1.py'
+      - '.github/workflows/render-cyberpunk-lookdev.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lookdev-still:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        frame: [1, 32, 64, 96]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 5.0.1 & CC0 Poly Haven 2K PBR Assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/blender-5.0.1
+            /tmp/cc0_assets
+          key: blender-501-cc0-cyberpunk-v1
+
+      - name: Setup Headless EGL & CC0 Assets
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgles2 libgl1-mesa-dri libglx-mesa0 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libice6 > /dev/null
+          if [ ! -x /tmp/blender-5.0.1/blender ]; then
+            mkdir -p /tmp/blender-5.0.1
+            curl -fsSL --retry 5 "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz" | tar -xJ --strip-components=1 -C /tmp/blender-5.0.1
+          fi
+          mkdir -p /tmp/cc0_assets
+          BASE="https://dl.polyhaven.org/file/ph-assets"
+          for rel in \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg" \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_rough_2k.jpg" \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_diff_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_rough_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/concrete_wall_006/concrete_wall_006_diff_2k.jpg" \
+            "Textures/jpg/2k/concrete_wall_006/concrete_wall_006_rough_2k.jpg" \
+            "Textures/jpg/2k/concrete_wall_006/concrete_wall_006_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/metal_plate_02/metal_plate_02_diff_2k.jpg" \
+            "Textures/jpg/2k/metal_plate_02/metal_plate_02_rough_2k.jpg" \
+            "Textures/jpg/2k/metal_plate_02/metal_plate_02_nor_gl_2k.jpg" \
+            "HDRIs/hdr/2k/modern_buildings_night_2k.hdr"; do
+            fname=$(basename "$rel")
+            if [ ! -f "/tmp/cc0_assets/$fname" ]; then
+              curl -fsSL --retry 3 -A "CyberpunkAAARenderFarm/1.0" -o "/tmp/cc0_assets/$fname" "$BASE/$rel" || true
+            fi
+          done
+          /tmp/blender-5.0.1/5.0/python/bin/python3.11 -m pip install -q Pillow || true
+
+      - name: Render Hero Frame ${{ matrix.frame }} (1280x720 Cycles)
+        run: |
+          F=${{ matrix.frame }}
+          mkdir -p /tmp/frames
+          LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 \
+            /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
+            -P scene_cyberpunk_aaa_c1.py -- \
+            --start "$F" --end "$F" --out "/tmp/frames/lookdev_" --assets "/tmp/cc0_assets"
+          ls -lh /tmp/frames/
+
+      - name: Upload Hero Frame
+        uses: actions/upload-artifact@v4
+        with:
+          name: lookdev-frame-${{ matrix.frame }}
+          path: /tmp/frames/lookdev_*.png
+          retention-days: 2
+
+  publish-lookdev:
+    needs: lookdev-still
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download 4 Hero Frames
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/lookdev_all
+          pattern: lookdev-frame-*
+          merge-multiple: true
+      - name: Publish Lookdev Gate Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lookdev-${{ github.run_number }}
+          name: AAA Cyberpunk Lookdev Gate #${{ github.run_number }}
+          files: /tmp/lookdev_all/*.png
