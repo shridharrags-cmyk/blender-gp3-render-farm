@@ -1,0 +1,148 @@
+name: Render The Last Breath (Blender 5.0.1 — 8-Shard Matrix)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'scene_last_breath.py'
+      - '.github/workflows/render-last-breath.yml'
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: 'Cycles samples per pixel (32-64 recommended for NPR cel)'
+        required: false
+        default: '48'
+      resolution:
+        description: 'Output resolution (1920x1080 or 1280x720)'
+        required: false
+        default: '1920x1080'
+
+permissions:
+  contents: write
+
+jobs:
+  render-shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender 5.0.1 & Runtime Libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libglu1-mesa libsm6 libice6 libxkbcommon0 xz-utils libegl1 libgles2 libgl1-mesa-dri libglx-mesa0
+          mkdir -p /tmp/blender
+          curl -L --fail --retry 5 --retry-delay 3 -sS -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz"
+          tar -xf /tmp/blender.tar.xz -C /tmp/blender
+          echo "BLENDER_BIN=$(ls /tmp/blender/blender-*/blender | head -n 1)" >> $GITHUB_ENV
+
+      - name: Render 48-Frame Shard (384 Frames Total @ 24fps, Cycles NPR + OIDN)
+        env:
+          SHARD_IDX: ${{ matrix.shard }}
+          SAMPLES: ${{ github.event.inputs.samples || '48' }}
+          RES: ${{ github.event.inputs.resolution || '1920x1080' }}
+        run: |
+          START=$((SHARD_IDX * 48 + 1))
+          END=$((START + 47))
+          echo "Rendering shard $SHARD_IDX: frames $START..$END at $RES ($SAMPLES spp)"
+          mkdir -p frames
+          LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 "$BLENDER_BIN" \
+            --background --python-exit-code 1 \
+            --python scene_last_breath.py -- \
+            --start "$START" --end "$END" --out "$PWD/frames/frame_" \
+            --samples "$SAMPLES" --res "$RES"
+
+      - name: Upload Frame Shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: last-breath-shard-${{ matrix.shard }}
+          path: frames/frame_*.png
+          retention-days: 3
+
+  stitch-and-release:
+    needs: render-shard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All 8 Frame Shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: last-breath-shard-*
+          path: frames
+          merge-multiple: true
+
+      - name: Synthesize Narration + Sci-Fi Score & Encode H.264 CRF 18 MP4
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pip
+          pip install --quiet edge-tts || true
+
+          # 1. Generate cinematic stereo ambient sci-fi score (16.0s)
+          python3 - << 'PYEOF'
+          import math, wave, struct
+          sr, duration = 48000, 16.0
+          n = int(duration * sr)
+          acts = [
+              (0.0, 4.0, [110.0, 164.81, 220.0, 261.63]),
+              (4.0, 8.0, [130.81, 196.0, 261.63, 329.63]),
+              (8.0, 12.0, [146.83, 220.0, 293.66, 349.23]),
+              (12.0, 16.0, [110.0, 164.81, 220.0, 329.63, 440.0]),
+          ]
+          with wave.open("score.wav", "wb") as wf:
+              wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(sr)
+              buf = bytearray()
+              for i in range(n):
+                  t = i / sr
+                  env = min(1.0, t / 0.8) * min(1.0, (duration - t) / 1.2)
+                  lv = rv = 0.0
+                  pulse = math.exp(-((t - 1.2) ** 2) / 0.18) * 0.28 + math.exp(-((t - 8.0) ** 2) / 0.25) * 0.32
+                  sub = pulse * math.sin(2.0 * math.pi * 55.0 * t)
+                  for t0, t1, freqs in acts:
+                      if t0 - 0.5 <= t <= t1 + 0.6:
+                          w = min(1.0, max(0.0, (t - (t0 - 0.5)) / 0.7)) * min(1.0, max(0.0, (t1 + 0.6 - t) / 0.7))
+                          for k, f in enumerate(freqs):
+                              det = 1.0 + (k - 1.5) * 0.0022
+                              lv += w * 0.065 * math.sin(2.0 * math.pi * f * t)
+                              rv += w * 0.065 * math.sin(2.0 * math.pi * f * det * t + 0.4)
+                  lv = max(-1.0, min(1.0, (lv + sub) * env))
+                  rv = max(-1.0, min(1.0, (rv + sub) * env))
+                  buf += struct.pack("<hh", int(lv * 32767), int(rv * 32767))
+              wf.writeframes(bytes(buf))
+          PYEOF
+
+          # 2. Generate dramatic English voiceover via edge-tts (fallback to score-only if offline)
+          VOICE_TEXT="What if every second you held your breath froze the world? You trained for ten years—three hundred and fifteen million seconds—until the vault shattered. You caught the core. You saved them all. You just forgot one rule: when you finally exhale, every frozen second catches up at once."
+          if edge-tts --voice en-US-AndrewMultilingualNeural --rate="+4%" --text "$VOICE_TEXT" --write-media voice.mp3 2>/dev/null; then
+            ffmpeg -y -i score.wav -i voice.mp3 -filter_complex "[0:a]volume=0.45[bg];[1:a]adelay=300|300,volume=1.15[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=2[out]" -map "[out]" -c:a pcm_s16le final_audio.wav
+          else
+            cp score.wav final_audio.wav
+          fi
+
+          # 3. Encode 1920x1080 24fps H.264 CRF 18 MP4 + extract 4-act hero keyframes
+          mkdir -p release_assets
+          ffmpeg -y -framerate 24 -i frames/frame_%04d.png -i final_audio.wav \
+            -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 256k -shortest -movflags +faststart \
+            release_assets/the_last_breath_1080p.mp4
+
+          for kf in 0048 0148 0240 0345; do
+            cp "frames/frame_${kf}.png" "release_assets/last_breath_f${kf}.png"
+          done
+          ls -lh release_assets/
+
+      - name: Upload Final MP4 & Keyframes Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-last-breath-final
+          path: release_assets/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="last-breath-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" release_assets/* \
+            --title "The Last Breath — 3D Cel-Shaded Short Film (#$GITHUB_RUN_NUMBER)" \
+            --notes "384 frames @ 24fps (16s), 1920x1080 Full HD, Blender 5.0.1 Cycles NPR Cel Shader + Inverted-Hull Ink Outlines + OIDN + Narration & Sci-Fi Score (H.264 CRF 18)."
