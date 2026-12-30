@@ -125,14 +125,16 @@ jobs:
       - name: Install Bloodshot Linux system dependencies (clang-20 + Wayland/XCB/XKB + Vulkan Lavapipe)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
+          sudo apt-get install -y -qq \
             clang clang-20 zlib1g-dev rsync unzip curl xz-utils \
             libfribidi-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
             libpng-dev libcairo2-dev libexif-dev libglu1-mesa-dev libicu-dev \
             libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
-            pkg-config mesa-vulkan-drivers libvulkan1 xvfb
+            pkg-config mesa-vulkan-drivers libvulkan1 libvulkan-dev vulkan-tools xvfb
           sudo ln -sf /usr/bin/clang-20 /usr/local/bin/clang
           clang --version | head -n 1
+          ls -la /usr/share/vulkan/icd.d/
+          vulkaninfo --summary || true
 
       - name: Install pinned wgpu-native v29.0.1.1 and FFmpeg 8.1
         run: |
@@ -163,7 +165,12 @@ jobs:
           export CC=clang-20
           export PATH="/usr/local/bin:$PATH"
           export BLOOD_CACHE_DIR="$RUNNER_TEMP/blood-cache"
-          export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
+          LVP_ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n 1 || true)
+          if [ -n "$LVP_ICD" ]; then
+            echo "Using Lavapipe ICD: $LVP_ICD"
+            export VK_ICD_FILENAMES="$LVP_ICD"
+            export VK_DRIVER_FILES="$LVP_ICD"
+          fi
           mkdir -p "$BLOOD_CACHE_DIR"
           chmod go-w "$BLOOD_CACHE_DIR"
           SHARD=${{ matrix.shard }}
