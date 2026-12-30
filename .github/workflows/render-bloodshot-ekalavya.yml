@@ -1,4 +1,4 @@
-name: Render Ekalavya Bloodshot 2.5D v4 (8-Shard Farm)
+name: Render Ekalavya Path A Brush Studio (8-Shard Farm)
 
 on:
   workflow_dispatch:
@@ -25,32 +25,20 @@ jobs:
           base64 -d ekalavya/bundle.tar.gz.b64 | tar -xzf - -C ekalavya/src
           ls -lh ekalavya/src
 
-      - name: Install OpenGL / Xvfb and Python 3D-to-NPR dependencies
+      - name: Install native libmypaint C library & Python dependencies (Path A Pure-Code)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri libegl1 libgles2 libglu1-mesa-dev
-          pip install --break-system-packages -q numpy pillow scipy opencv-python-headless moderngl trimesh pygltflib
+          sudo apt-get install -y -qq libmypaint-dev libmypaint-1.5-1 pkg-config gcc
+          pip install --break-system-packages -q numpy pillow scipy opencv-python-headless
 
-      - name: Download CC0/Open 3D base meshes
+      - name: Compile native libmypaint_bridge.so & generate all 34 Path A plates
         run: |
-          curl -fsSL -o ekalavya/src/assets_3d/male_base_mesh.glb \
-            "https://raw.githubusercontent.com/BoQsc/Godot-3D-Male-Base-Mesh/main/Original/male_base_mesh.glb"
-          curl -fsSL -o ekalavya/src/assets_3d/LeePerrySmith.glb \
-            "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/LeePerrySmith/LeePerrySmith.glb"
-          ls -lh ekalavya/src/assets_3d/
-
-      - name: Generate all 34 2x-SSAA 3D-to-NPR RGBA plates (shots 0..6)
-        env:
-          EKALAVYA_WORK_DIR: ${{ github.workspace }}/ekalavya/src
-          EKALAVYA_PLATES_DIR: ${{ github.workspace }}/plates
-        run: |
-          for s in 0 1 2 3 4 5 6; do
-            echo "=== Generating shot $s plates ==="
-            xvfb-run -a -s "-screen 0 1280x1024x24" python3 ekalavya/src/paint_all_34_plates_npr3d.py "$s"
-          done
+          gcc -O3 -shared -fPIC ekalavya/src/mypaint_bridge.c             -o ekalavya/src/libmypaint_bridge.so             $(pkg-config --cflags --libs libmypaint) -lm
+          ls -lh ekalavya/src/libmypaint_bridge.so
+          python3 ekalavya/src/paint_all_34_plates_path_a.py plates
           ls -lh plates/
           COUNT=$(ls -1 plates/*.png | wc -l)
-          echo "Total generated plates: $COUNT"
+          echo "Total generated Path A plates: $COUNT"
           test "$COUNT" -ge 34
 
       - name: Upload 34 RGBA plates artifact
