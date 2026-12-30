@@ -21,7 +21,7 @@ jobs:
 
       - name: Unpack Ekalavya source bundle
         run: |
-          mkdir -p ekalavya/src assets_3d plates
+          mkdir -p ekalavya/src/assets_3d plates
           base64 -d ekalavya/bundle.tar.gz.b64 | tar -xzf - -C ekalavya/src
           ls -lh ekalavya/src
 
@@ -33,15 +33,15 @@ jobs:
 
       - name: Download CC0/Open 3D base meshes
         run: |
-          curl -fsSL -o assets_3d/male_base_mesh.glb \
+          curl -fsSL -o ekalavya/src/assets_3d/male_base_mesh.glb \
             "https://raw.githubusercontent.com/BoQsc/Godot-3D-Male-Base-Mesh/main/Original/male_base_mesh.glb"
-          curl -fsSL -o assets_3d/LeePerrySmith.glb \
+          curl -fsSL -o ekalavya/src/assets_3d/LeePerrySmith.glb \
             "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/LeePerrySmith/LeePerrySmith.glb"
-          ls -lh assets_3d/
+          ls -lh ekalavya/src/assets_3d/
 
       - name: Generate all 34 2x-SSAA 3D-to-NPR RGBA plates (shots 0..6)
         env:
-          EKALAVYA_ASSETS_DIR: ${{ github.workspace }}/assets_3d
+          EKALAVYA_WORK_DIR: ${{ github.workspace }}/ekalavya/src
           EKALAVYA_PLATES_DIR: ${{ github.workspace }}/plates
         run: |
           for s in 0 1 2 3 4 5 6; do
