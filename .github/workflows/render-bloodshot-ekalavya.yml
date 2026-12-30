@@ -122,14 +122,16 @@ jobs:
           PYEOF
           ls -lh bloodshot/target/fonts/
 
-      - name: Install Bloodshot Linux system dependencies
+      - name: Install Bloodshot Linux system dependencies (with clang-20 for C23 #embed)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            clang zlib1g-dev rsync unzip curl xz-utils \
+          sudo apt-get install -y -qq --no-install-recommends \
+            clang clang-20 zlib1g-dev rsync unzip curl xz-utils \
             libfribidi-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
             libpng-dev libcairo2-dev libexif-dev libglu1-mesa-dev libicu-dev \
             pkg-config mesa-vulkan-drivers
+          sudo ln -sf /usr/bin/clang-20 /usr/local/bin/clang
+          clang --version | head -n 1
 
       - name: Install pinned wgpu-native v29.0.1.1 and FFmpeg 8.1
         run: |
@@ -157,6 +159,8 @@ jobs:
       - name: Render Bloodshot 2.5D shard ${{ matrix.shard }} (90 frames)
         working-directory: bloodshot
         run: |
+          export CC=clang-20
+          export PATH="/usr/local/bin:$PATH"
           export BLOOD_CACHE_DIR="$RUNNER_TEMP/blood-cache"
           mkdir -p "$BLOOD_CACHE_DIR"
           chmod go-w "$BLOOD_CACHE_DIR"
