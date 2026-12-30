@@ -1,0 +1,244 @@
+name: Render Ekalavya Bloodshot 2.5D v4 (8-Shard Farm)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ekalavya/**'
+      - '.github/workflows/render-bloodshot-ekalavya.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  generate-plates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack Ekalavya source bundle
+        run: |
+          mkdir -p ekalavya/src assets_3d plates
+          base64 -d ekalavya/bundle.tar.gz.b64 | tar -xzf - -C ekalavya/src
+          ls -lh ekalavya/src
+
+      - name: Install OpenGL / Xvfb and Python 3D-to-NPR dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libegl1 libgles2 libglu1-mesa-dev
+          pip install --break-system-packages -q numpy pillow scipy moderngl trimesh pygltflib
+
+      - name: Download CC0/Open 3D base meshes
+        run: |
+          curl -fsSL -o assets_3d/male_base_mesh.glb \
+            "https://raw.githubusercontent.com/BoQsc/Godot-3D-Male-Base-Mesh/main/Original/male_base_mesh.glb"
+          curl -fsSL -o assets_3d/LeePerrySmith.glb \
+            "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/LeePerrySmith/LeePerrySmith.glb"
+          ls -lh assets_3d/
+
+      - name: Generate all 34 2x-SSAA 3D-to-NPR RGBA plates (shots 0..6)
+        env:
+          EKALAVYA_ASSETS_DIR: ${{ github.workspace }}/assets_3d
+          EKALAVYA_PLATES_DIR: ${{ github.workspace }}/plates
+        run: |
+          for s in 0 1 2 3 4 5 6; do
+            echo "=== Generating shot $s plates ==="
+            xvfb-run -a -s "-screen 0 1280x1024x24" python3 ekalavya/src/paint_all_34_plates_npr3d.py "$s"
+          done
+          ls -lh plates/
+          COUNT=$(ls -1 plates/*.png | wc -l)
+          echo "Total generated plates: $COUNT"
+          test "$COUNT" -ge 34
+
+      - name: Upload 34 RGBA plates artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ekalavya-plates
+          path: plates/*.png
+          retention-days: 3
+
+  render-shard:
+    needs: generate-plates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack Ekalavya source bundle
+        run: |
+          mkdir -p ekalavya/src
+          base64 -d ekalavya/bundle.tar.gz.b64 | tar -xzf - -C ekalavya/src
+
+      - name: Clone Bloodshot Studio
+        run: |
+          git clone --depth 1 https://github.com/anomalyco/bloodshot.git bloodshot
+
+      - name: Download 34 RGBA plates
+        uses: actions/download-artifact@v4
+        with:
+          name: ekalavya-plates
+          path: bloodshot/target/ekalavya_plates
+
+      - name: Stage ekalavya.blood and Cormorant Garamond fonts
+        run: |
+          cp ekalavya/src/ekalavya.blood bloodshot/src/examples/flagship/ekalavya.blood
+          mkdir -p bloodshot/target/fonts
+          curl -fsSL -o bloodshot/target/fonts/CormorantGaramond-Var.ttf \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf"
+          curl -fsSL -o bloodshot/target/fonts/CormorantGaramond-Italic-Var.ttf \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf"
+          pip install --break-system-packages -q fonttools || true
+          python3 - << 'PYEOF'
+          import shutil
+          from pathlib import Path
+          fdir = Path("bloodshot/target/fonts")
+          reg_v = fdir / "CormorantGaramond-Var.ttf"
+          ita_v = fdir / "CormorantGaramond-Italic-Var.ttf"
+          try:
+              from fontTools.ttLib import TTFont
+              from fontTools.varLib.instancer import instantiateVariableFont
+              for src, w, dst in [
+                  (reg_v, 400, fdir / "CormorantGaramond-Regular.ttf"),
+                  (reg_v, 700, fdir / "CormorantGaramond-Bold.ttf"),
+                  (ita_v, 400, fdir / "CormorantGaramond-Italic.ttf"),
+              ]:
+                  ft = TTFont(str(src))
+                  instantiateVariableFont(ft, {"wght": w}, inplace=True)
+                  ft.save(str(dst))
+              print("Instanced static Cormorant Garamond TTFs cleanly.")
+          except Exception as e:
+              print("Fallback to variable TTF copy:", e)
+              shutil.copy(reg_v, fdir / "CormorantGaramond-Regular.ttf")
+              shutil.copy(reg_v, fdir / "CormorantGaramond-Bold.ttf")
+              shutil.copy(ita_v, fdir / "CormorantGaramond-Italic.ttf")
+          PYEOF
+          ls -lh bloodshot/target/fonts/
+
+      - name: Install Bloodshot Linux system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            clang zlib1g-dev rsync unzip curl xz-utils \
+            libfribidi-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            libpng-dev libcairo2-dev libexif-dev libglu1-mesa-dev libicu-dev \
+            pkg-config mesa-vulkan-drivers
+
+      - name: Install pinned wgpu-native v29.0.1.1 and FFmpeg 8.1
+        run: |
+          curl -fsSL -o /tmp/wgpu.zip \
+            "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+          mkdir -p /tmp/wgpu
+          unzip -q /tmp/wgpu.zip 'include/webgpu/*' 'lib/*' -d /tmp/wgpu
+          sudo cp -r /tmp/wgpu/include/webgpu /usr/local/include/
+          sudo cp -r /tmp/wgpu/lib/* /usr/local/lib/
+
+          curl -fsSL -o /tmp/ffmpeg.tar.xz \
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-shared-8.1.tar.xz"
+          mkdir -p /tmp/ffmpeg
+          tar -xf /tmp/ffmpeg.tar.xz -C /tmp/ffmpeg --strip-components=1
+          sudo cp -r /tmp/ffmpeg/include/* /usr/local/include/
+          sudo cp -P /tmp/ffmpeg/lib/lib*.so* /usr/local/lib/
+          sudo cp /tmp/ffmpeg/bin/ffmpeg /tmp/ffmpeg/bin/ffprobe /usr/local/bin/
+          sudo ldconfig
+
+      - name: Install Blood 0.0.23 toolchain
+        working-directory: bloodshot
+        run: |
+          bash scripts/install-toolchain.sh
+
+      - name: Render Bloodshot 2.5D shard ${{ matrix.shard }} (90 frames)
+        working-directory: bloodshot
+        run: |
+          export BLOOD_CACHE_DIR="$RUNNER_TEMP/blood-cache"
+          mkdir -p "$BLOOD_CACHE_DIR"
+          chmod go-w "$BLOOD_CACHE_DIR"
+          SHARD=${{ matrix.shard }}
+          START=$((SHARD * 90))
+          END=$(((SHARD + 1) * 90))
+          echo "=== Rendering shard $SHARD: frames f${START}..f${END} ==="
+          ./scripts/bloodshot render ekalavya "$GITHUB_WORKSPACE/shard_${SHARD}.mp4" \
+            --from "f${START}" --to "f${END}"
+          ls -lh "$GITHUB_WORKSPACE/shard_${SHARD}.mp4"
+
+      - name: Upload shard MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard_${{ matrix.shard }}.mp4
+          retention-days: 3
+
+  stitch-and-release:
+    needs: render-shard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download all 8 shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          merge-multiple: true
+          path: shards
+
+      - name: Install FFmpeg and Pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg python3-pil
+
+      - name: Concatenate 8 shards, audit audio, and extract 6-shot live contact sheet
+        run: |
+          ls -lh shards/
+          : > concat.txt
+          for i in 0 1 2 3 4 5 6 7; do
+            echo "file '$PWD/shards/shard_${i}.mp4'" >> concat.txt
+          done
+          ffmpeg -y -f concat -safe 0 -i concat.txt \
+            -c:v copy -c:a aac -b:a 192k -ar 48000 -ac 2 \
+            -movflags +faststart ekalavya_bloodshot_25d_v4.mp4
+          ls -lh ekalavya_bloodshot_25d_v4.mp4
+          echo "=== FFPROBE ==="
+          ffprobe -v error -show_entries format=duration,size,bit_rate -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels -of default=noprint_wrappers=1 ekalavya_bloodshot_25d_v4.mp4
+          echo "=== VOLUMEDETECT ==="
+          ffmpeg -i ekalavya_bloodshot_25d_v4.mp4 -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume" || true
+
+          mkdir -p frames
+          for idx_t in "1:2.0" "2:5.5" "3:9.5" "4:13.5" "5:18.0" "6:22.0"; do
+            idx="${idx_t%%:*}"
+            ts="${idx_t##*:}"
+            ffmpeg -y -ss "$ts" -i ekalavya_bloodshot_25d_v4.mp4 -vframes 1 "frames/shot_${idx}.png" -loglevel error
+          done
+          python3 - << 'PYEOF'
+          from PIL import Image, ImageDraw
+          W, H = 540, 960
+          sheet = Image.new("RGB", (W * 3, H * 2), (24, 18, 14))
+          draw = ImageDraw.Draw(sheet)
+          labels = ["Shot 1 (2.0s)", "Shot 2 (5.5s)", "Shot 3 (9.5s)", "Shot 4 (13.5s)", "Shot 5 (18.0s)", "Shot 6 (22.0s)"]
+          for i in range(6):
+              im = Image.open(f"frames/shot_{i+1}.png").convert("RGB").resize((W, H), Image.LANCZOS)
+              x = (i % 3) * W
+              y = (i // 3) * H
+              sheet.paste(im, (x, y))
+              draw.rectangle([x + 12, y + 12, x + 220, y + 48], fill=(20, 14, 10))
+              draw.text((x + 22, y + 22), labels[i], fill=(250, 240, 215))
+          sheet.save("ekalavya_v4_live_contact_sheet.png")
+          print("Saved ekalavya_v4_live_contact_sheet.png")
+          PYEOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ekalavya-v4-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            ekalavya_bloodshot_25d_v4.mp4 \
+            ekalavya_v4_live_contact_sheet.png \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Ekalavya Bloodshot 2.5D v4 (Run #${GITHUB_RUN_NUMBER})" \
+            --notes "8-shard Bloodshot 2.5D render with 34 3D-to-NPR watercolor & dip-pen plates."
