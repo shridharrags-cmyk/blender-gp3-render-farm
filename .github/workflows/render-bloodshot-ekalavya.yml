@@ -122,14 +122,15 @@ jobs:
           PYEOF
           ls -lh bloodshot/target/fonts/
 
-      - name: Install Bloodshot Linux system dependencies (with clang-20 for C23 #embed)
+      - name: Install Bloodshot Linux system dependencies (clang-20 + Wayland/XCB/XKB + Vulkan Lavapipe)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             clang clang-20 zlib1g-dev rsync unzip curl xz-utils \
             libfribidi-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
             libpng-dev libcairo2-dev libexif-dev libglu1-mesa-dev libicu-dev \
-            pkg-config mesa-vulkan-drivers
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
+            pkg-config mesa-vulkan-drivers libvulkan1 xvfb
           sudo ln -sf /usr/bin/clang-20 /usr/local/bin/clang
           clang --version | head -n 1
 
@@ -162,13 +163,15 @@ jobs:
           export CC=clang-20
           export PATH="/usr/local/bin:$PATH"
           export BLOOD_CACHE_DIR="$RUNNER_TEMP/blood-cache"
+          export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
           mkdir -p "$BLOOD_CACHE_DIR"
           chmod go-w "$BLOOD_CACHE_DIR"
           SHARD=${{ matrix.shard }}
           START=$((SHARD * 90))
           END=$(((SHARD + 1) * 90))
           echo "=== Rendering shard $SHARD: frames f${START}..f${END} ==="
-          ./scripts/bloodshot render ekalavya "$GITHUB_WORKSPACE/shard_${SHARD}.mp4" \
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            ./scripts/bloodshot render ekalavya "$GITHUB_WORKSPACE/shard_${SHARD}.mp4" \
             --from "f${START}" --to "f${END}"
           ls -lh "$GITHUB_WORKSPACE/shard_${SHARD}.mp4"
 
