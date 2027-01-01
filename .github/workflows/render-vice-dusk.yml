@@ -1,0 +1,104 @@
+name: Render Vice Dusk 3D (Blender 5.0.1 Cycles AgX + GLB)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'scene_vice_dusk.py'
+      - '.github/workflows/render-vice-dusk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render-shot:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 5.0.1 & CC0 Poly Haven 2K PBR Assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/blender-5.0.1
+            /tmp/cc0_vice
+          key: blender-501-vice-dusk-v1
+
+      - name: Setup Headless Blender 5.0.1 & Poly Haven CC0 Assets
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgles2 libgl1-mesa-dri libglx-mesa0 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libice6 libgomp1 > /dev/null
+          if [ ! -x /tmp/blender-5.0.1/blender ]; then
+            mkdir -p /tmp/blender-5.0.1
+            curl -fsSL --retry 5 "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz" | tar -xJ --strip-components=1 -C /tmp/blender-5.0.1
+          fi
+          mkdir -p /tmp/cc0_vice
+          BASE="https://dl.polyhaven.org/file/ph-assets"
+          for rel in \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg" \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_rough_2k.jpg" \
+            "Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_diff_2k.jpg" \
+            "Textures/jpg/2k/brushed_concrete/brushed_concrete_nor_gl_2k.jpg" \
+            "HDRIs/hdr/1k/sunset_jhbcentral_1k.hdr"; do
+            fname=$(basename "$rel")
+            [ -f "/tmp/cc0_vice/$fname" ] || curl -fsSL --retry 3 -A "ViceDuskFarm/1.0" -o "/tmp/cc0_vice/$fname" "$BASE/$rel" || true
+          done
+
+      - name: Render Hero Shot ${{ matrix.shot }} (1280x720 Cycles AgX OIDN)
+        run: |
+          mkdir -p /tmp/vice_out
+          SHOT_ARG="${{ matrix.shot }}"
+          /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
+            -P scene_vice_dusk.py -- \
+            --out /tmp/vice_out --assets /tmp/cc0_vice \
+            --samples 48 --res-x 1280 --res-y 720 --shot "$SHOT_ARG"
+          if [ "$SHOT_ARG" = "1" ]; then
+            /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
+              -P scene_vice_dusk.py -- \
+              --out /tmp/vice_out --assets /tmp/cc0_vice \
+              --samples 4 --res-x 320 --res-y 180 --shot export
+          fi
+          ls -lh /tmp/vice_out
+
+      - name: Upload Shot ${{ matrix.shot }} Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vice-dusk-shot-${{ matrix.shot }}
+          path: /tmp/vice_out/*
+          retention-days: 7
+
+  publish-release:
+    needs: render-shot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/all_vice
+          merge-multiple: true
+
+      - name: Build 2x2 Lookdev Contact Sheet & Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ls -lh /tmp/all_vice
+          if [ -f /tmp/all_vice/hero_01_low_chase.png ] && [ -f /tmp/all_vice/hero_04_puddle_reflection.png ]; then
+            ffmpeg -y -hide_banner -loglevel error \
+              -i /tmp/all_vice/hero_01_low_chase.png \
+              -i /tmp/all_vice/hero_02_coupe_3quarter.png \
+              -i /tmp/all_vice/hero_03_boulevard_wide.png \
+              -i /tmp/all_vice/hero_04_puddle_reflection.png \
+              -filter_complex "[0:v]scale=640:360[a];[1:v]scale=640:360[b];[2:v]scale=640:360[c];[3:v]scale=640:360[d];[a][b]hstack=2[t];[c][d]hstack=2[bt];[t][bt]vstack=2[out]" \
+              -map "[out]" -frames:v 1 /tmp/all_vice/vice_dusk_lookdev_2x2.jpg
+          fi
+          TAG="vice-dusk-run-${{ github.run_number }}"
+          gh release create "$TAG" /tmp/all_vice/* \
+            --repo "${{ github.repository }}" \
+            --title "Vice Dusk 3D — Blender 5.0.1 Cycles AgX ($TAG)" \
+            --notes "4-shard parallel Blender 5.0.1 Cycles AgX + OIDN 2.x lookdev keyframes + tablet-ready hero car GLB."
