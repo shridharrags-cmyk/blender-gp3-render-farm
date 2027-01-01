@@ -223,14 +223,14 @@ def make_pbr_mat(
         nt.links.new(m1.outputs["Value"], mix_n.inputs[0])
         nt.links.new(m2.outputs["Value"], mix_n.inputs[1])
 
-        # Roughness: 0.025 puddle mirror -> 0.44 damp coarse asphalt
+        # Roughness: 0.025 puddle mirror -> 0.46 damp coarse asphalt (set [0] & [1] BEFORE .new()!)
         cr = nt.nodes.new("ShaderNodeValToRGB")
         cr.color_ramp.elements[0].position = 0.41
         cr.color_ramp.elements[0].color = (0.022, 0.022, 0.022, 1.0)
-        e_mid = cr.color_ramp.elements.new(0.51)
-        e_mid.color = (0.14, 0.14, 0.14, 1.0)
         cr.color_ramp.elements[1].position = 0.62
         cr.color_ramp.elements[1].color = (0.46, 0.46, 0.46, 1.0)
+        e_mid = cr.color_ramp.elements.new(0.51)
+        e_mid.color = (0.14, 0.14, 0.14, 1.0)
         nt.links.new(mix_n.outputs["Value"], cr.inputs["Fac"])
         nt.links.new(cr.outputs["Color"], bsdf.inputs["Roughness"])
 
@@ -350,18 +350,18 @@ def build_world_twilight(assets_dir: Path):
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
 
-    # Rich Miami Vice twilight sky gradient: tighter Z mapping [0..0.34] so peach -> rose -> violet -> indigo ALL show in frame!
+    # Rich Miami Vice twilight sky gradient: set [0] & [1] BEFORE calling .new() so NO default white stop survives!
     cr = nt.nodes.new("ShaderNodeValToRGB")
     cr.color_ramp.elements[0].position = 0.00
     cr.color_ramp.elements[0].color = hex_rgba("#FF9456")
-    e1 = cr.color_ramp.elements.new(0.14)
-    e1.color = hex_rgba("#F24C7E")
-    e2 = cr.color_ramp.elements.new(0.36)
-    e2.color = hex_rgba("#7C2B88")
-    e3 = cr.color_ramp.elements.new(0.64)
-    e3.color = hex_rgba("#1E1850")
     cr.color_ramp.elements[1].position = 0.96
     cr.color_ramp.elements[1].color = hex_rgba("#07091E")
+    e1 = cr.color_ramp.elements.new(0.16)
+    e1.color = hex_rgba("#F24C7E")
+    e2 = cr.color_ramp.elements.new(0.38)
+    e2.color = hex_rgba("#7C2B88")
+    e3 = cr.color_ramp.elements.new(0.66)
+    e3.color = hex_rgba("#1E1850")
     clamp_z = nt.nodes.new("ShaderNodeMapRange")
     clamp_z.clamp = True
     clamp_z.inputs["From Min"].default_value = -0.01
