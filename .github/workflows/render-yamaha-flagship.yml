@@ -1,0 +1,180 @@
+name: Render Yamaha Flagship 3D Collection (Blender 5.0.1 — 18-Shard Cycles Matrix)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'yamaha_flagship/**'
+      - '.github/workflows/render-yamaha-flagship.yml'
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: 'Cycles samples per pixel (20-32 recommended with OIDN 2.x)'
+        required: false
+        default: '24'
+
+permissions:
+  contents: write
+
+jobs:
+  build-glb-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender 5.0.1 & Python Imaging Libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libglu1-mesa libsm6 libice6 libxkbcommon0 xz-utils python3-pip
+          pip install --quiet pillow numpy
+          mkdir -p /tmp/blender
+          curl -L --fail --retry 5 --retry-delay 3 -sS -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz"
+          tar -xf /tmp/blender.tar.xz -C /tmp/blender
+          echo "BLENDER_BIN=$(ls /tmp/blender/blender-*/blender | head -n 1)" >> $GITHUB_ENV
+
+      - name: Generate 2K PBR Textures & Build All 5 Hero .glb Assets
+        run: |
+          python3 yamaha_flagship/generate_textures.py
+          mkdir -p yamaha_flagship/glbs
+          "$BLENDER_BIN" --background --python-exit-code 1 \
+            --python yamaha_flagship/build_yamaha_assets.py -- \
+            "$PWD/yamaha_flagship/glbs" "$PWD/yamaha_flagship/textures"
+          ls -lh yamaha_flagship/glbs/
+
+      - name: Upload 5 Hero .glb Assets Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yamaha-glb-assets
+          path: yamaha_flagship/glbs/*.glb
+          retention-days: 14
+
+  render-shard:
+    needs: build-glb-assets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shot:
+          - g3d_01_pacifica
+          - g3d_02_revstar
+          - g3d_03_ll16
+          - g3d_04_slg200s
+          - g3d_05_carousel
+          - g3d_06_emblem_lockup
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download 5 Hero .glb Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: yamaha-glb-assets
+          path: yamaha_flagship/glbs
+
+      - name: Install Blender 5.0.1 & Runtime Libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libglu1-mesa libsm6 libice6 libxkbcommon0 xz-utils
+          mkdir -p /tmp/blender
+          curl -L --fail --retry 5 --retry-delay 3 -sS -o /tmp/blender.tar.xz "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz"
+          tar -xf /tmp/blender.tar.xz -C /tmp/blender
+          echo "BLENDER_BIN=$(ls /tmp/blender/blender-*/blender | head -n 1)" >> $GITHUB_ENV
+
+      - name: Render Shard ${{ matrix.shot }} [${{ matrix.shard }}/3] (1080x1920 @ 60fps Cycles AgX + OIDN)
+        env:
+          SAMPLES: ${{ github.event.inputs.samples || '24' }}
+        run: |
+          mkdir -p renders
+          "$BLENDER_BIN" --background --python-exit-code 1 \
+            --python yamaha_flagship/render_yamaha_3d.py -- \
+            --glb-dir "$PWD/yamaha_flagship/glbs" \
+            --out-dir "$PWD/renders" \
+            --mode full \
+            --samples "$SAMPLES" \
+            --shots "${{ matrix.shot }}" \
+            --shard-idx "${{ matrix.shard }}" \
+            --shard-count 3 \
+            --skip-encode
+          ls -lh "renders/frames_${{ matrix.shot }}/" | head -n 10
+
+      - name: Upload Rendered Frame Shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: yamaha-frames-${{ matrix.shot }}-s${{ matrix.shard }}
+          path: renders/frames_${{ matrix.shot }}/frame_*.png
+          retention-days: 3
+
+  stitch-and-release:
+    needs: [build-glb-assets, render-shard]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download 5 Hero .glb Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: yamaha-glb-assets
+          path: release_assets
+
+      - name: Download All 18 Frame Shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: yamaha-frames-*
+          path: all_frames
+
+      - name: Encode 6 Commercial MP4s (1080x1920, 60fps, H.264 yuv420p, CRF 16) & Update Manifest
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p release_assets
+          for SHOT in g3d_01_pacifica g3d_02_revstar g3d_03_ll16 g3d_04_slg200s g3d_05_carousel g3d_06_emblem_lockup; do
+            mkdir -p "merged_${SHOT}"
+            find all_frames -path "*${SHOT}*" -name "frame_*.png" -exec cp {} "merged_${SHOT}/" \;
+            COUNT=$(ls "merged_${SHOT}"/frame_*.png | wc -l)
+            echo "Encoding ${SHOT} (${COUNT} frames)..."
+            ffmpeg -y -framerate 60 -i "merged_${SHOT}/frame_%04d.png" \
+              -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart \
+              "release_assets/${SHOT}.mp4"
+            MID=$(ls "merged_${SHOT}"/frame_*.png | sort | awk -v n="$COUNT" 'NR==int(n/2)+1{print}')
+            cp "$MID" "release_assets/hero_${SHOT}.png"
+          done
+          cp yamaha_flagship/render_yamaha_3d.py release_assets/
+          python3 - << 'PYEOF'
+          import json, subprocess, os
+          m = json.load(open("yamaha_flagship/scene_manifest.json"))
+          tag = f"yamaha-3d-run-{os.environ.get('GITHUB_RUN_NUMBER', '1')}"
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}"
+          m["render_pipeline"]["cloud_backend"] = "GitHub Actions 18-Shard Matrix (Blender 5.0.1 Cycles CPU + OIDN 2.x + AgX)"
+          m["render_pipeline"]["github_release_url"] = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/tag/{tag}"
+          for a in m["assets_glb"]:
+              a["download_url"] = f"{base}/{a['filename']}"
+          for s in m["shots_mp4"]:
+              fn = s["filename"]
+              p = f"release_assets/{fn}"
+              probe = json.loads(subprocess.check_output(
+                  f"ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt -of json {p}",
+                  shell=True, text=True
+              ))
+              s["status"] = "completed_github_actions"
+              s["verified_duration_s"] = round(float(probe["format"]["duration"]), 3)
+              s["verified_size_bytes"] = int(probe["format"]["size"])
+              s["download_url"] = f"{base}/{fn}"
+              s["hero_still_url"] = f"{base}/hero_{fn.replace('.mp4', '.png')}"
+          json.dump(m, open("release_assets/scene_manifest.json", "w"), indent=2)
+          PYEOF
+          ls -lh release_assets/
+
+      - name: Upload Complete Service B Deliverable Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: yamaha-flagship-service-b-final
+          path: release_assets/*
+          retention-days: 30
+
+      - name: Publish GitHub Release with Direct Download Links
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="yamaha-3d-run-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" release_assets/* \
+            --title "Yamaha Guitars Flagship 3D Collection — Service B Deliverables (#$GITHUB_RUN_NUMBER)" \
+            --notes "All 6 vertical 1080x1920 @ 60fps H.264 CRF 16 Cycles+AgX+OIDN MP4 clips (zero baked text), all 5 metric Y-up hero .glb assets, render_yamaha_3d.py, hero PNG stills, and verified scene_manifest.json."

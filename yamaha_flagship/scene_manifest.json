@@ -1,0 +1,266 @@
+{
+  "project": "Yamaha Guitars — Flagship Collection Launch Reel",
+  "service": "Service B (3D Modeling & Cloud GPU Rendering Lead)",
+  "tagline_beats": [
+    "MAKE",
+    "WAVES",
+    "NO",
+    "LIMITS"
+  ],
+  "sub_lockup": "YAMAHA GUITAR COLLECTION",
+  "timing_blueprint": {
+    "total_duration_s": 26.83,
+    "target_fps": 60,
+    "resolution": "1080x1920",
+    "aspect_ratio": "9:16",
+    "bpm": 126,
+    "beat_interval_s": 0.47619,
+    "key": "E minor",
+    "major_drop_s": 5.714,
+    "major_drop_beat": 13
+  },
+  "render_pipeline": {
+    "engine": "Cycles (Blender 5.0.1 + OIDN 2.x + Persistent Data)",
+    "blender_version_cloud": "5.0.1",
+    "color_management": "AgX (AgX - Medium High Contrast)",
+    "codec": "H.264 (libx264, yuv420p, CRF 16, +faststart)",
+    "studio_floor_hex": "#05060A",
+    "studio_world_hex": "#04060B",
+    "baked_text": false,
+    "script_file": "render_yamaha_3d.py",
+    "kaggle_notebook_url": "https://www.kaggle.com/code/shridharhhbyh/yamaha-flagship-3d-renders",
+    "github_repo_url": "https://github.com/shridharrags-cmyk/blender-gp3-render-farm",
+    "github_workflow": ".github/workflows/render-yamaha-flagship.yml"
+  },
+  "assets_glb": [
+    {
+      "filename": "pacifica_612viix.glb",
+      "model_name": "Yamaha Pacifica 612VIIX",
+      "category": "Electric Guitar (HSS)",
+      "finish_hex": "#1C5D73",
+      "rim_hex": "#00F0FF",
+      "portal_shape": "Cyan Apex Fork-Triangle",
+      "scale_length_mm": 648.0,
+      "frets": 22,
+      "strings": 6,
+      "coordinate_system": "glTF_2.0_Y_UP_METRIC",
+      "pivot": "body_geometric_center",
+      "triangles": 13360,
+      "vertices": 6896,
+      "mesh_parts": 108,
+      "file_size_kb": 1759.1,
+      "bounding_box_yup_m": {
+        "width_x": 0.3243,
+        "height_y": 0.9593,
+        "depth_z": 0.0936
+      },
+      "bounds_min_m": [-0.1632, -0.2255, -0.0225],
+      "bounds_max_m": [0.161, 0.7338, 0.0711]
+    },
+    {
+      "filename": "revstar_rss02t.glb",
+      "model_name": "Yamaha Revstar Standard RSS02T",
+      "category": "Double-Cutaway Electric Guitar (Dual VP5 P90)",
+      "finish_hex": "#2B5B84",
+      "stripe_hex": "#EDE4D0",
+      "rim_hex": "#FF4D2E",
+      "portal_shape": "Fiery Sodium-Orange Twin-Prong Resonance Ring",
+      "scale_length_mm": 628.6,
+      "frets": 22,
+      "strings": 6,
+      "coordinate_system": "glTF_2.0_Y_UP_METRIC",
+      "pivot": "body_geometric_center",
+      "triangles": 12240,
+      "vertices": 6328,
+      "mesh_parts": 104,
+      "file_size_kb": 2839.0,
+      "bounding_box_yup_m": {
+        "width_x": 0.3496,
+        "height_y": 0.9157,
+        "depth_z": 0.0705
+      },
+      "bounds_min_m": [-0.1748, -0.2208, -0.024],
+      "bounds_max_m": [0.1748, 0.6949, 0.0465]
+    },
+    {
+      "filename": "ll16_are.glb",
+      "model_name": "Yamaha LL16 ARE",
+      "category": "Original Jumbo / Dreadnought Acoustic Guitar",
+      "finish_hex": "#D49B54",
+      "rim_hex": "#FFB347",
+      "portal_shape": "Warm Golden Harmonic X-Cross",
+      "scale_length_mm": 650.0,
+      "frets": 20,
+      "strings": 6,
+      "coordinate_system": "glTF_2.0_Y_UP_METRIC",
+      "pivot": "body_geometric_center",
+      "triangles": 18444,
+      "vertices": 9636,
+      "mesh_parts": 86,
+      "file_size_kb": 3599.3,
+      "bounding_box_yup_m": {
+        "width_x": 0.4276,
+        "height_y": 0.987,
+        "depth_z": 0.1348
+      },
+      "bounds_min_m": [-0.2138, -0.2588, -0.0598],
+      "bounds_max_m": [0.2138, 0.7283, 0.075]
+    },
+    {
+      "filename": "slg200s.glb",
+      "model_name": "Yamaha SLG200S Silent Guitar",
+      "category": "Open Hollow-Frame Silent Guitar",
+      "finish_hex": "#14161A -> #5A1220",
+      "rim_hex": "#A855F7",
+      "portal_shape": "Ultraviolet Open-Frame Blueprint Square",
+      "scale_length_mm": 634.0,
+      "frets": 22,
+      "strings": 6,
+      "coordinate_system": "glTF_2.0_Y_UP_METRIC",
+      "pivot": "body_geometric_center",
+      "triangles": 14524,
+      "vertices": 7430,
+      "mesh_parts": 84,
+      "file_size_kb": 1184.7,
+      "bounding_box_yup_m": {
+        "width_x": 0.3806,
+        "height_y": 0.9311,
+        "depth_z": 0.061
+      },
+      "bounds_min_m": [-0.19, -0.2338, -0.022],
+      "bounds_max_m": [0.1906, 0.6973, 0.039]
+    },
+    {
+      "filename": "yamaha_tuning_fork_emblem.glb",
+      "model_name": "Monumental 3D Yamaha Tuning-Fork Emblem",
+      "category": "Brand Emblem (3 Crossed Tuning Forks @ 120 deg)",
+      "finish_hex": "#D8E1E8",
+      "emissive_hex": "#0055FF",
+      "rim_hex": "#0055FF",
+      "coordinate_system": "glTF_2.0_Y_UP_METRIC",
+      "pivot": "body_geometric_center",
+      "triangles": 13520,
+      "vertices": 6780,
+      "mesh_parts": 16,
+      "file_size_kb": 1256.7,
+      "bounding_box_yup_m": {
+        "width_x": 0.6,
+        "height_y": 0.6,
+        "depth_z": 0.054
+      },
+      "bounds_min_m": [-0.3, -0.3, -0.027],
+      "bounds_max_m": [0.3, 0.3, 0.027]
+    }
+  ],
+  "shots_mp4": [
+    {
+      "filename": "g3d_01_pacifica.mp4",
+      "asset": "pacifica_612viix.glb",
+      "beat_word_downstream": "MAKE",
+      "start_s": 5.71,
+      "end_s": 9.52,
+      "duration_s": 3.817,
+      "frames_60fps": 229,
+      "camera_focal_length_mm": 24.0,
+      "camera_motion": "Low-angle 24mm Dutch-tilt push-in -> 180-deg whip-orbit from headstock to Wilkinson tremolo bridge",
+      "lights": {
+        "key_hex": "#FFF7ED",
+        "fill_hex": "#C7E0FF",
+        "rim_hex": "#00F0FF"
+      },
+      "status": "rendering_on_github_actions_18_shard"
+    },
+    {
+      "filename": "g3d_02_revstar.mp4",
+      "asset": "revstar_rss02t.glb",
+      "beat_word_downstream": "WAVES",
+      "start_s": 9.52,
+      "end_s": 13.33,
+      "duration_s": 3.817,
+      "frames_60fps": 229,
+      "camera_focal_length_mm": 35.0,
+      "camera_motion": "Aggressive cafe-racer tracking sweep past dual satin-cream racing stripes, VP5 P90s & aluminum racing tailpiece",
+      "lights": {
+        "key_hex": "#FFF7ED",
+        "fill_hex": "#C7E0FF",
+        "rim_hex": "#FF4D2E"
+      },
+      "status": "rendering_on_github_actions_18_shard"
+    },
+    {
+      "filename": "g3d_03_ll16.mp4",
+      "asset": "ll16_are.glb",
+      "beat_word_downstream": "NO",
+      "start_s": 13.33,
+      "end_s": 17.14,
+      "duration_s": 3.817,
+      "frames_60fps": 229,
+      "camera_focal_length_mm": 50.0,
+      "camera_motion": "Majestic gimbal glide rising past ebony bridge, abalone rosette, recessed X-bracing & spruce top grain",
+      "lights": {
+        "key_hex": "#FFF7ED",
+        "fill_hex": "#C7E0FF",
+        "rim_hex": "#FFB347"
+      },
+      "status": "rendering_on_github_actions_18_shard"
+    },
+    {
+      "filename": "g3d_04_slg200s.mp4",
+      "asset": "slg200s.glb",
+      "beat_word_downstream": "LIMITS",
+      "start_s": 17.14,
+      "end_s": 19.99,
+      "duration_s": 2.85,
+      "frames_60fps": 171,
+      "camera_focal_length_mm": 35.0,
+      "camera_motion": "Zero-gravity pitch-roll showing ultraviolet backlight rim slicing cleanly through open hollow bentwood frame",
+      "lights": {
+        "key_hex": "#FFF7ED",
+        "fill_hex": "#C7E0FF",
+        "rim_hex": "#A855F7"
+      },
+      "status": "rendering_on_github_actions_18_shard"
+    },
+    {
+      "filename": "g3d_05_carousel.mp4",
+      "asset": [
+        "pacifica_612viix.glb",
+        "revstar_rss02t.glb",
+        "ll16_are.glb",
+        "slg200s.glb"
+      ],
+      "beat_word_downstream": "CAROUSEL",
+      "start_s": 19.99,
+      "end_s": 22.38,
+      "duration_s": 2.383,
+      "frames_60fps": 143,
+      "camera_focal_length_mm": 36.0,
+      "camera_motion": "Curved 3D console launcher carousel snapping forward across all 4 hero guitars on 4 126-BPM beats",
+      "lights": {
+        "key_hex": "#FFF7ED",
+        "fill_hex": "#C7E0FF",
+        "rim_hex": "#0055FF",
+        "slot_rims": ["#00F0FF", "#FF4D2E", "#FFB347", "#A855F7"]
+      },
+      "status": "rendering_on_github_actions_18_shard"
+    },
+    {
+      "filename": "g3d_06_emblem_lockup.mp4",
+      "asset": "yamaha_tuning_fork_emblem.glb",
+      "beat_word_downstream": "YAMAHA GUITAR COLLECTION",
+      "start_s": 22.38,
+      "end_s": 24.89,
+      "duration_s": 2.517,
+      "frames_60fps": 151,
+      "camera_focal_length_mm": 45.0,
+      "camera_motion": "Monumental 3D Yamaha tuning-fork emblem sweeping cleanly out of obsidian darkness into centered hero lockup",
+      "lights": {
+        "key_hex": "#FFF7ED",
+        "fill_hex": "#C7E0FF",
+        "rim_hex": "#0055FF",
+        "emissive_channel_hex": "#0055FF"
+      },
+      "status": "rendering_on_github_actions_18_shard"
+    }
+  ]
+}
