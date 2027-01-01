@@ -58,7 +58,7 @@ jobs:
           /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
             -P scene_vice_dusk.py -- \
             --out /tmp/vice_out --assets /tmp/cc0_vice \
-            --samples 56 --res-x 1280 --res-y 720 --shot "$SHOT_ARG"
+            --samples 64 --res-x 1280 --res-y 720 --shot "$SHOT_ARG"
           if [ "$SHOT_ARG" = "1" ]; then
             /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
               -P scene_vice_dusk.py -- \

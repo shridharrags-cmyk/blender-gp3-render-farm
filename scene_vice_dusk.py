@@ -350,26 +350,22 @@ def build_world_twilight(assets_dir: Path):
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
 
-    # Clean Miami twilight sky gradient: World Generated Z is 0.0 at horizon -> 1.0 at zenith!
-    # (FIXED v2 bug: v2 put orange at 0.515, turning the whole visible sky 0.0..0.42 pitch black!)
+    # Rich Miami Vice twilight sky gradient: tighter Z mapping [0..0.34] so peach -> rose -> violet -> indigo ALL show in frame!
     cr = nt.nodes.new("ShaderNodeValToRGB")
     cr.color_ramp.elements[0].position = 0.00
-    cr.color_ramp.elements[0].color = hex_rgba("#FF7A48")
-    e1 = cr.color_ramp.elements.new(0.055)
-    e1.color = hex_rgba("#FF5468")
-    e2 = cr.color_ramp.elements.new(0.14)
-    e2.color = hex_rgba("#B8327E")
-    e3 = cr.color_ramp.elements.new(0.28)
-    e3.color = hex_rgba("#381D66")
-    e4 = cr.color_ramp.elements.new(0.50)
-    e4.color = hex_rgba("#111232")
-    cr.color_ramp.elements[1].position = 0.85
-    cr.color_ramp.elements[1].color = hex_rgba("#060818")
-    # Map Z with clamping so below-horizon reflections mirror deep coral-indigo dusk
+    cr.color_ramp.elements[0].color = hex_rgba("#FF9456")
+    e1 = cr.color_ramp.elements.new(0.14)
+    e1.color = hex_rgba("#F24C7E")
+    e2 = cr.color_ramp.elements.new(0.36)
+    e2.color = hex_rgba("#7C2B88")
+    e3 = cr.color_ramp.elements.new(0.64)
+    e3.color = hex_rgba("#1E1850")
+    cr.color_ramp.elements[1].position = 0.96
+    cr.color_ramp.elements[1].color = hex_rgba("#07091E")
     clamp_z = nt.nodes.new("ShaderNodeMapRange")
     clamp_z.clamp = True
-    clamp_z.inputs["From Min"].default_value = -0.02
-    clamp_z.inputs["From Max"].default_value = 0.78
+    clamp_z.inputs["From Min"].default_value = -0.01
+    clamp_z.inputs["From Max"].default_value = 0.34
     clamp_z.inputs["To Min"].default_value = 0.0
     clamp_z.inputs["To Max"].default_value = 1.0
     nt.links.new(sep.outputs["Z"], clamp_z.inputs["Value"])
@@ -838,8 +834,8 @@ def build_art_deco_hotel(name, x, y, w, d, h, col, mats, stucco_mat, neon_mat, a
         # Individual mullioned window bays (FIXED v2 occlusion: WinPane now sits IN FRONT of dark backing!)
         for bi in range(4):
             wy = y - d * 0.33 + bi * (d * 0.22)
-            # Dark frame surround recessed behind glowing glass pane
-            make_box(f"{name}_WinFrame_{fz}_{bi}", (0.16, 3.05, 2.48), (front_x + out_sgn * 0.04, wy, fz + 1.75), mats["dark_metal"], col, 0.02, 1)
+            # Soft recessed trim frame (muted bronze-slate, NOT harsh black comic outlines!)
+            make_box(f"{name}_WinFrame_{fz}_{bi}", (0.16, 3.00, 2.42), (front_x + out_sgn * 0.04, wy, fz + 1.75), mats["win_trim"], col, 0.02, 1)
             # Rich warm amber / subtle cyan / dark reflective night glass rhythm
             lit = ((fz // 4) + bi + int(abs(y))) % 4
             wmat = mats["glass_warm"] if lit in (0, 2) else (mats["skyline_glass"] if lit == 1 else mats["glass_cool"])
@@ -1027,8 +1023,9 @@ def main():
         "stucco_lavender": make_pbr_mat("StuccoLavender", "#B988BA", roughness=0.74, bump_scale=18.0, bump_strength=0.08),
         "awning_coral": make_pbr_mat("AwningCoral", "#D95663", roughness=0.82),
         "skyline_glass": make_pbr_mat("SkylineGlass", "#12243B", metallic=0.88, roughness=0.06, coat=1.0),
-        "glass_warm": make_emissive_clamped_mat("WindowWarm", "#FFC27A", 3.4, 1.8),
-        "glass_cool": make_emissive_clamped_mat("WindowCool", "#6CD8FF", 2.4, 1.2),
+        "win_trim": make_pbr_mat("WinTrim", "#3A3540", metallic=0.55, roughness=0.42),
+        "glass_warm": make_emissive_clamped_mat("WindowWarm", "#FFC88A", 2.1, 1.2),
+        "glass_cool": make_emissive_clamped_mat("WindowCool", "#56AEEC", 1.5, 0.85),
         "neon_pink": make_emissive_clamped_mat("NeonPink", "#FF2A85", 18.0, 6.0),
         "neon_cyan": make_emissive_clamped_mat("NeonCyan", "#00E5FF", 16.0, 5.5),
         "sodium_emit": make_emissive_clamped_mat("SodiumLamp", "#FF9B3D", 28.0, 6.5),
@@ -1102,12 +1099,12 @@ def main():
             if (bz + i) % 3 != 0:
                 make_box(f"SkyBand_{i}_{bz}", (0.20, td * 0.72, 1.0), (tx - tw / 2 - 0.05, ty, bz), mats["glass_warm"], col_city)
 
-    # Distant horizon causeway towers so the road never ends into empty black void!
+    # Distant Miami bay skyline pushed cleanly EAST of road vanishing point so the sunset horizon breathes!
     for i in range(6):
-        hx = -18.0 + i * 11.5
-        ht = 22.0 + (i % 3) * 14.0
-        make_box(f"HorizonTower_{i}", (9.5, 9.5, ht), (hx, 208.0 + (i % 2) * 12.0, ht / 2), mats["skyline_glass"], col_city, 0.2, 1)
-        make_box(f"HorizonGlow_{i}", (9.7, 9.7, 0.35), (hx, 208.0 + (i % 2) * 12.0, ht + 0.2), mats["neon_pink"] if i % 2 == 0 else mats["neon_cyan"], col_city)
+        hx = 26.0 + i * 16.5
+        ht = 28.0 + (i % 3) * 18.0
+        make_box(f"HorizonTower_{i}", (12.0, 12.0, ht), (hx, 232.0 + (i % 2) * 18.0, ht / 2), mats["skyline_glass"], col_city, 0.25, 1)
+        make_box(f"HorizonGlow_{i}", (12.2, 12.2, 0.30), (hx, 232.0 + (i % 2) * 18.0, ht + 0.18), mats["neon_pink"] if i % 2 == 0 else mats["neon_cyan"], col_city)
 
     # 4. Royal Palm Trees lining both sides of Ocean Drive
     for idx, py in enumerate(range(-6, 134, 14)):

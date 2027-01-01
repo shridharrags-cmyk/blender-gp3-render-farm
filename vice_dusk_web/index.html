@@ -146,17 +146,17 @@
     const MOODS = {
       dusk: {
         label: 'DUSK',
-        zenith: 0x090b1f, mid: 0x3b1b62, horizon: 0xff6e48, sunCol: 0xffb36b,
+        zenith: 0x070a20, mid: 0x4c2478, horizon: 0xff8c58, sunCol: 0xffc078,
         sunDir: new THREE.Vector3(-0.82, 0.12, 0.56).normalize(),
-        fog: 0x2a1438, fogDens: 0.0054, hemiSky: 0xd96b98, hemiGnd: 0x1a1c30, hemiInt: 0.92,
-        keyInt: 2.35, exposure: 1.06, neonScale: 1.0, puddleRefl: 0.95,
+        fog: 0x3b1f52, fogDens: 0.0046, hemiSky: 0xe688b4, hemiGnd: 0x262844, hemiInt: 1.15,
+        keyInt: 2.5, exposure: 1.12, neonScale: 1.0, puddleRefl: 0.96,
       },
       night: {
         label: 'NEON',
-        zenith: 0x03050f, mid: 0x0e143a, horizon: 0x7a1c6e, sunCol: 0x72c6ff,
+        zenith: 0x030612, mid: 0x161d52, horizon: 0x9c2884, sunCol: 0x8ad4ff,
         sunDir: new THREE.Vector3(-0.55, 0.28, 0.79).normalize(),
-        fog: 0x0d0d24, fogDens: 0.0068, hemiSky: 0x3a64ff, hemiGnd: 0x090a14, hemiInt: 0.68,
-        keyInt: 1.15, exposure: 1.12, neonScale: 1.48, puddleRefl: 1.22,
+        fog: 0x121232, fogDens: 0.0058, hemiSky: 0x5882ff, hemiGnd: 0x121428, hemiInt: 1.05,
+        keyInt: 1.65, exposure: 1.18, neonScale: 1.48, puddleRefl: 1.24,
       },
       gold: {
         label: 'GOLD',
@@ -240,6 +240,7 @@
     mkEnvStrip(18, 2.2, 0xff8c52, -16, 1.5, 10);
     const envRT = pmrem.fromScene(envScene, 0.04);
     scene.environment = envRT.texture;
+    if ('environmentIntensity' in scene) scene.environmentIntensity = 1.65;
     pmrem.dispose();
 
     const hemi = new THREE.HemisphereLight(activeMood.hemiSky, activeMood.hemiGnd, activeMood.hemiInt);
@@ -247,6 +248,9 @@
     const keySun = new THREE.DirectionalLight(activeMood.sunCol, activeMood.keyInt);
     keySun.position.copy(activeMood.sunDir).multiplyScalar(80);
     scene.add(keySun);
+    const frontFill = new THREE.DirectionalLight(0xa892ff, 0.85);
+    frontFill.position.set(12, 8, -32);
+    scene.add(frontFill);
 
     // --- 3. Local CC0 Poly Haven Asphalt & Concrete ---
     const tLoader = new THREE.TextureLoader();
@@ -366,7 +370,7 @@
           vec3 dCar = vWorldPos - uCarPos;
           float carAO = 1.0 - 0.72 * exp(-pow(dCar.x / 1.05, 2.0) - pow(dCar.z / 2.25, 2.0));
           float tailDist = length(vec2(dCar.x * 1.15, dCar.z - 2.9));
-          float tailGlow = exp(-tailDist * tailDist * 0.28) * step(1.2, dCar.z) * (0.9 + uBraking * 0.8);
+          float tailGlow = exp(-tailDist * tailDist * 0.28) * smoothstep(0.4, 2.2, dCar.z) * (0.9 + uBraking * 0.8);
           float headCone = exp(-pow(dCar.x / (1.4 + max(0.0, -dCar.z) * 0.14), 2.0) * 2.2) *
                            smoothstep(0.0, -2.2, dCar.z) * exp(dCar.z * 0.032);
 
@@ -444,30 +448,37 @@
       return geo;
     }
 
+    // Procedural interior-room mullioned window CanvasTexture (0 extra draw calls!)
+    const winCanvas = document.createElement('canvas'); winCanvas.width = 128; winCanvas.height = 128;
+    const wctx = winCanvas.getContext('2d');
+    const wgrad = wctx.createLinearGradient(0, 0, 0, 128);
+    wgrad.addColorStop(0, '#ffffff'); wgrad.addColorStop(0.55, '#dcdcdc'); wgrad.addColorStop(1, '#686878');
+    wctx.fillStyle = wgrad; wctx.fillRect(0, 0, 128, 128);
+    wctx.fillStyle = 'rgba(20,22,34,0.38)'; wctx.fillRect(0, 0, 22, 128); wctx.fillRect(106, 0, 22, 128);
+    wctx.strokeStyle = '#252636'; wctx.lineWidth = 10; wctx.strokeRect(5, 5, 118, 118);
+    wctx.fillStyle = '#e8e0cc'; wctx.fillRect(61, 8, 6, 112); wctx.fillRect(8, 61, 112, 6);
+    const winTex = new THREE.CanvasTexture(winCanvas); winTex.colorSpace = THREE.SRGBColorSpace;
+
     const H_COUNT = 11;
     const stuccoBaseMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.04 });
     const stuccoTrimMat = new THREE.MeshStandardMaterial({ color: 0xebe1cc, roughness: 0.68, metalness: 0.04 });
-    const neonPinkMat = new THREE.MeshBasicMaterial({ color: 0xff2a85 });
-    const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
-    const winWarmMat = new THREE.MeshBasicMaterial({ color: 0xffc67d });
-    const winCoolMat = new THREE.MeshBasicMaterial({ color: 0x6cd8ff });
+    const neonBaseMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const winBaseMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: winTex });
     const awningMat = new THREE.MeshStandardMaterial({ color: 0xd95663, roughness: 0.80 });
     const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1d222e, metalness: 0.88, roughness: 0.32 });
 
     const hBodyInst = new THREE.InstancedMesh(roundedBoxGeo(16, 1, 18, 1.3), stuccoBaseMat, H_COUNT);
     const hPentInst = new THREE.InstancedMesh(roundedBoxGeo(9.5, 4.0, 10.5, 0.7), stuccoBaseMat, H_COUNT);
-    const hCrownPInst = new THREE.InstancedMesh(new THREE.BoxGeometry(16.4, 0.34, 18.4), neonPinkMat, Math.ceil(H_COUNT / 2));
-    const hCrownCInst = new THREE.InstancedMesh(new THREE.BoxGeometry(16.4, 0.34, 18.4), neonCyanMat, Math.floor(H_COUNT / 2));
+    const hCrownInst = new THREE.InstancedMesh(new THREE.BoxGeometry(16.4, 0.34, 18.4), neonBaseMat, H_COUNT);
     const hFinInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 1, 0.55), stuccoTrimMat, H_COUNT);
-    const hFinNeonP = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1, 0.22), neonPinkMat, H_COUNT);
-    const hFinNeonC = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1, 0.22), neonCyanMat, H_COUNT);
-    const hAwningInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.5, 0.16, 14.0), awningMat, H_COUNT);
+    const hFinNeonInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1, 0.22), neonBaseMat, H_COUNT * 2);
+    const hAwningInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 0.20, 14.2), awningMat, H_COUNT);
 
-    // Pre-count ledges & mullioned window bays
-    let ledgeList = [], winWarmList = [], winCoolList = [];
+    let ledgeList = [], winList = [];
     const palette = [0xe88b7a, 0xe8dec9, 0x6eb8ac, 0xc77eb5, 0xf2c6a0];
-    let cp = 0, cc = 0;
     const tmpCol = new THREE.Color();
+    const pinkCol = new THREE.Color(0xff2a85), cyanCol = new THREE.Color(0x00e5ff);
+    let fni = 0;
     for (let i = 0; i < H_COUNT; i++) {
       const z = -i * 24;
       const h = 16 + ((i * 7) % 14);
@@ -479,52 +490,56 @@
       hPentInst.setMatrixAt(i, dummy.matrix); hPentInst.setColorAt(i, tmpCol);
 
       dummy.position.set(x, h + 0.22, z); dummy.updateMatrix();
-      if (i % 2 === 0) hCrownPInst.setMatrixAt(cp++, dummy.matrix);
-      else hCrownCInst.setMatrixAt(cc++, dummy.matrix);
+      hCrownInst.setMatrixAt(i, dummy.matrix); hCrownInst.setColorAt(i, i % 2 === 0 ? pinkCol : cyanCol);
 
       dummy.position.set(x - 8.4, (h + 5.2) / 2, z); dummy.scale.set(1, h + 5.2, 1); dummy.updateMatrix();
       hFinInst.setMatrixAt(i, dummy.matrix);
       dummy.position.set(x - 9.0, (h + 4.4) / 2, z - 0.18); dummy.scale.set(1, h + 4.4, 1); dummy.updateMatrix();
-      hFinNeonP.setMatrixAt(i, dummy.matrix);
+      hFinNeonInst.setMatrixAt(fni, dummy.matrix); hFinNeonInst.setColorAt(fni++, pinkCol);
       dummy.position.set(x - 9.0, (h + 4.4) / 2, z + 0.18); dummy.updateMatrix();
-      hFinNeonC.setMatrixAt(i, dummy.matrix);
+      hFinNeonInst.setMatrixAt(fni, dummy.matrix); hFinNeonInst.setColorAt(fni++, cyanCol);
 
-      dummy.position.set(x - 9.2, 4.35, z); dummy.rotation.set(0, 0, 0.20); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      // Sloped cafe awning cleanly tilted downward toward sidewalk (fixed v2 angle!)
+      dummy.position.set(x - 9.15, 4.15, z); dummy.rotation.set(0, 0, -0.18); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
       hAwningInst.setMatrixAt(i, dummy.matrix);
 
       for (let fy = 5.5; fy < h - 1.5; fy += 4) {
         ledgeList.push({ x: x - 0.3, y: fy, z });
         for (let bi = -1.5; bi <= 1.5; bi += 1) {
           const wz = z + bi * 3.8;
-          const slot = { x: x - 8.05, y: fy + 1.65, z: wz };
-          if (((Math.round(fy) + Math.round(bi * 2) + i) & 1) === 0) winWarmList.push(slot);
-          else winCoolList.push(slot);
+          const kind = (Math.round(fy) + Math.round(bi * 2) + i) % 3;
+          winList.push({ x: x - 8.05, y: fy + 1.65, z: wz, c: kind === 0 ? 0xffc67d : (kind === 1 ? 0x6cd8ff : 0x26324d) });
         }
       }
     }
     const hLedgeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(17.2, 0.26, 18.8), stuccoTrimMat, ledgeList.length);
     ledgeList.forEach((p, idx) => { dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.updateMatrix(); hLedgeInst.setMatrixAt(idx, dummy.matrix); });
-    const hWinWInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 2.0, 2.5), winWarmMat, winWarmList.length);
-    winWarmList.forEach((p, idx) => { dummy.position.set(p.x, p.y, p.z); dummy.updateMatrix(); hWinWInst.setMatrixAt(idx, dummy.matrix); });
-    const hWinCInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 2.0, 2.5), winCoolMat, winCoolList.length);
-    winCoolList.forEach((p, idx) => { dummy.position.set(p.x, p.y, p.z); dummy.updateMatrix(); hWinCInst.setMatrixAt(idx, dummy.matrix); });
+    const hWinInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 2.05, 2.55), winBaseMat, winList.length);
+    winList.forEach((p, idx) => {
+      dummy.position.set(p.x, p.y, p.z); dummy.updateMatrix(); hWinInst.setMatrixAt(idx, dummy.matrix);
+      tmpCol.setHex(p.c); hWinInst.setColorAt(idx, tmpCol);
+    });
 
     hBodyInst.instanceColor.needsUpdate = true;
     hPentInst.instanceColor.needsUpdate = true;
-    worldGroup.add(hBodyInst, hPentInst, hCrownPInst, hCrownCInst, hFinInst, hFinNeonP, hFinNeonC, hAwningInst, hLedgeInst, hWinWInst, hWinCInst);
+    hCrownInst.instanceColor.needsUpdate = true;
+    hFinNeonInst.instanceColor.needsUpdate = true;
+    hWinInst.instanceColor.needsUpdate = true;
+    worldGroup.add(hBodyInst, hPentInst, hCrownInst, hFinInst, hFinNeonInst, hAwningInst, hLedgeInst, hWinInst);
 
     // Background High-Rise Glass Skyline (2 DCs!)
     const SKY_COUNT = 16;
     const skylineMat = new THREE.MeshStandardMaterial({ color: 0x152540, metalness: 0.88, roughness: 0.12 });
     const skyInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), skylineMat, SKY_COUNT);
-    const skyCrownInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), neonCyanMat, SKY_COUNT);
+    const skyCrownInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), neonBaseMat, SKY_COUNT);
     for (let i = 0; i < SKY_COUNT; i++) {
       const th = 42 + ((i * 19) % 58), tw = 14 + ((i * 5) % 12), x = 58 + ((i * 13) % 28), z = -i * 16.5;
       dummy.position.set(x, th / 2, z); dummy.rotation.set(0,0,0); dummy.scale.set(tw, th, tw); dummy.updateMatrix();
       skyInst.setMatrixAt(i, dummy.matrix);
       dummy.position.set(x, th + 0.35, z); dummy.scale.set(tw + 0.3, 0.65, tw + 0.3); dummy.updateMatrix();
-      skyCrownInst.setMatrixAt(i, dummy.matrix);
+      skyCrownInst.setMatrixAt(i, dummy.matrix); skyCrownInst.setColorAt(i, i % 2 === 0 ? cyanCol : pinkCol);
     }
+    skyCrownInst.instanceColor.needsUpdate = true;
     worldGroup.add(skyInst, skyCrownInst);
 
     // --- Curved Arched Royal Palms (Instanced = 3 DCs total! Zero rigid paddles!) ---
@@ -613,7 +628,7 @@
     // --- 7. Sculpted 'Vice GT' Widebody Sports Coupe (Extruded Side Profile + Spoked Wheels & Calipers!) ---
     const car = new THREE.Group();
     const paintMat = new THREE.MeshPhysicalMaterial({
-      color: 0x8c1d5a, metalness: 0.85, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.025,
+      color: 0xb02878, metalness: 0.70, roughness: 0.18, clearcoat: 1.0, clearcoatRoughness: 0.03,
     });
     const carbonMat = new THREE.MeshStandardMaterial({ color: 0x111218, metalness: 0.28, roughness: 0.28 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x080c14, metalness: 0.14, roughness: 0.03, clearcoat: 1.0 });
@@ -683,7 +698,15 @@
       traffic.push({ g: tg, spd: 18 + i * 4 });
     }
 
-    // Tire rain-spray & dusk mist motes (single Points draw call!)
+    // Soft radial bokeh/mist CanvasTexture (kills hard square PointsMaterial artifacts!)
+    const pCan = document.createElement('canvas'); pCan.width = 32; pCan.height = 32;
+    const pctx = pCan.getContext('2d');
+    const pgrad = pctx.createRadialGradient(16, 16, 1, 16, 16, 16);
+    pgrad.addColorStop(0, 'rgba(255,215,235,0.95)'); pgrad.addColorStop(0.45, 'rgba(255,150,200,0.45)'); pgrad.addColorStop(1, 'rgba(255,120,180,0)');
+    pctx.fillStyle = pgrad; pctx.fillRect(0, 0, 32, 32);
+    const moteTex = new THREE.CanvasTexture(pCan);
+
+    // Tire rain-spray & dusk mist motes (single silky additive Points draw call!)
     const moteCount = 150;
     const mPos = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
@@ -699,7 +722,7 @@
     }
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
-    scene.add(new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xffb8d4, size: 0.15, transparent: true, opacity: 0.48 })));
+    scene.add(new THREE.Points(moteGeo, new THREE.PointsMaterial({ map: moteTex, color: 0xffc8e2, size: 0.42, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending })));
 
     // --- Optional Procedural Web Audio Synth Engine (Zero External Audio Files!) ---
     let audioCtx = null, engOsc = null, engGain = null, audioOn = false;
@@ -801,6 +824,13 @@
       }
     }
 
+    // Populate telemetry immediately on first frame (prevents '--' on first screenshot)
+    function updateHud() {
+      const info = renderer.info.render;
+      statsEl.innerHTML = `FPS ${fpsShow} · DC ${info.calls}<br>TRIS ${(info.triangles / 1000).toFixed(1)}k · DPR ${targetDpr.toFixed(1)}`;
+      spdEl.textContent = Math.round(speed * 3.6);
+    }
+
     function step(now) {
       const dt = Math.min((now - lastT) / 1000, 0.05);
       lastT = now;
@@ -864,12 +894,10 @@
       renderer.render(scene, camera);
 
       fpsAcc += dt; fpsFrames++;
-      if (fpsAcc >= 0.4) {
-        fpsShow = Math.round(fpsFrames / fpsAcc);
-        fpsAcc = 0; fpsFrames = 0;
-        const info = renderer.info.render;
-        statsEl.innerHTML = `FPS ${fpsShow} · DC ${info.calls}<br>TRIS ${(info.triangles / 1000).toFixed(1)}k · DPR ${targetDpr.toFixed(1)}`;
-        spdEl.textContent = Math.round(speed * 3.6);
+      if (fpsAcc >= 0.35 || !statsEl.dataset.init) {
+        statsEl.dataset.init = '1';
+        if (fpsAcc >= 0.35) { fpsShow = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+        updateHud();
       }
       requestAnimationFrame(step);
     }
