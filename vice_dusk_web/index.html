@@ -596,11 +596,18 @@
     }
     worldGroup.add(lampPoles, lampBulbs, bollards);
 
-    // Pastel Art Deco Lifeguard Tower Silhouette on the Dunes
+    // Pastel Art Deco Lifeguard Tower Silhouette on the Dunes (with stilts!)
     const lg = new THREE.Group();
     lg.position.set(-28, -0.2, -55);
-    lg.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, 2.8), new THREE.MeshStandardMaterial({ color: 0x6eb8ac, roughness: 0.72 })), { position: new THREE.Vector3(0, 3.8, 0) }));
-    lg.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 3.8), awningMat), { position: new THREE.Vector3(0, 5.4, 0), rotation: new THREE.Euler(0, 0, -0.15) }));
+    const lgTrimMat = new THREE.MeshStandardMaterial({ color: 0xebe1cc, roughness: 0.75 });
+    for (const dx of [-1.0, 1.0]) for (const dz of [-1.0, 1.0]) {
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.6, 0.22), lgTrimMat);
+      st.position.set(dx, 1.3, dz); lg.add(st);
+    }
+    const lgCab = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.4, 2.8), new THREE.MeshStandardMaterial({ color: 0x6eb8ac, roughness: 0.72 }));
+    lgCab.position.set(0, 3.6, 0); lg.add(lgCab);
+    const lgRoof = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 3.8), awningMat);
+    lgRoof.position.set(0, 4.95, 0); lgRoof.rotation.set(0, 0, -0.15); lg.add(lgRoof);
     worldGroup.add(lg);
 
     // --- 7. Sculpted 'Vice GT' Widebody Sports Coupe (Extruded Side Profile + Spoked Wheels & Calipers!) ---

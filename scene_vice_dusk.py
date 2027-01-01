@@ -819,7 +819,7 @@ def build_art_deco_hotel(name, x, y, w, d, h, col, mats, stucco_mat, neon_mat, a
     for ui in (-1, 1):
         uy = y + ui * 4.8
         make_box(f"{name}_UmbPole_{ui}", (0.08, 0.08, 2.5), (front_x + out_sgn * 2.1, uy, 1.25), mats["dark_metal"], col)
-        bpy.ops.mesh.primitive_cone_add(vertices=8, radius=1.25, depth=0.45, location=(front_x + out_sgn * 2.1, uy, 2.55))
+        bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=1.25, radius2=0.0, depth=0.45, location=(front_x + out_sgn * 2.1, uy, 2.55))
         uc = bpy.context.active_object
         uc.name = f"{name}_Umbrella_{ui}"
         uc.data.materials.append(mats["awning_coral"] if ui < 0 else mats["stucco_mint"])
