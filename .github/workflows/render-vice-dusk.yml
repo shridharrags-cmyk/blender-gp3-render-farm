@@ -1,10 +1,11 @@
-name: Render Vice Dusk 3D (Blender 5.0.1 Cycles AgX + GLB)
+name: Render Vice Dusk 3D (Blender 5.0.1 Cycles AgX + WebGL2 QA)
 
 on:
   push:
     branches: [ main ]
     paths:
       - 'scene_vice_dusk.py'
+      - 'vice_dusk_web/**'
       - '.github/workflows/render-vice-dusk.yml'
   workflow_dispatch:
 
@@ -57,7 +58,7 @@ jobs:
           /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
             -P scene_vice_dusk.py -- \
             --out /tmp/vice_out --assets /tmp/cc0_vice \
-            --samples 48 --res-x 1280 --res-y 720 --shot "$SHOT_ARG"
+            --samples 56 --res-x 1280 --res-y 720 --shot "$SHOT_ARG"
           if [ "$SHOT_ARG" = "1" ]; then
             /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
               -P scene_vice_dusk.py -- \
@@ -73,8 +74,77 @@ jobs:
           path: /tmp/vice_out/*
           retention-days: 7
 
+  webgl2-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage Poly Haven Textures & Playwright Chromium
+        run: |
+          mkdir -p vice_dusk_web/assets/pbr /tmp/webgl_out
+          BASE="https://dl.polyhaven.org/file/ph-assets"
+          curl -fsSL --retry 3 -A "ViceDuskFarm/1.0" -o vice_dusk_web/assets/pbr/asphalt_diff.jpg "$BASE/Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg" || true
+          curl -fsSL --retry 3 -A "ViceDuskFarm/1.0" -o vice_dusk_web/assets/pbr/asphalt_nor.jpg "$BASE/Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg" || true
+          curl -fsSL --retry 3 -A "ViceDuskFarm/1.0" -o vice_dusk_web/assets/pbr/concrete_diff.jpg "$BASE/Textures/jpg/2k/brushed_concrete/brushed_concrete_diff_2k.jpg" || true
+          pip install -q playwright
+          python3 -m playwright install chromium --with-deps > /dev/null
+
+      - name: Run Real Headless WebGL2 Screenshot & Draw-Call QA
+        run: |
+          cat <<'EOF' > /tmp/run_webgl_qa.py
+          import json, os, subprocess, time
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+
+          out = Path("/tmp/webgl_out")
+          srv = subprocess.Popen(["python3", "-m", "http.server", "8792", "--directory", "vice_dusk_web"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          time.sleep(1.0)
+          errors, metrics = [], {}
+          try:
+              with sync_playwright() as p:
+                  br = p.chromium.launch(headless=True, args=[
+                      "--no-sandbox", "--disable-dev-shm-usage",
+                      "--use-gl=angle", "--use-angle=swiftshader",
+                      "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+                  ])
+                  page = br.new_page(viewport={"width": 1280, "height": 720})
+                  page.on("pageerror", lambda e: errors.append(f"PAGEERR: {e}"))
+                  page.on("console", lambda m: errors.append(f"CON:{m.type}: {m.text}") if m.type == "error" else None)
+                  page.goto("http://127.0.0.1:8792/", wait_until="domcontentloaded", timeout=30000)
+                  page.wait_for_function("() => !!window.__VICE_DEBUG__", timeout=20000)
+                  time.sleep(1.8)
+                  shots = [
+                      ("webgl_dusk_chase.png", "dusk", 0),
+                      ("webgl_dusk_low_hero.png", "dusk", 1),
+                      ("webgl_neon_orbit.png", "night", 2),
+                      ("webgl_gold_chase.png", "gold", 0),
+                  ]
+                  for fname, mood, cam in shots:
+                      page.evaluate(f"() => {{ window.__VICE_DEBUG__.setMood('{mood}'); window.__VICE_DEBUG__.setCamMode({cam}); }}")
+                      time.sleep(0.9)
+                      st = page.evaluate("() => window.__VICE_DEBUG__.getStats()")
+                      page.screenshot(path=str(out / fname), timeout=30000)
+                      metrics[fname] = st
+                      print("SHOT", fname, json.dumps(st), flush=True)
+                  br.close()
+          finally:
+              srv.terminate()
+          (out / "webgl_qa_metrics.json").write_text(json.dumps({"errors": errors, "shots": metrics}, indent=2))
+          print("ERRORS:", errors, flush=True)
+          EOF
+          python3 /tmp/run_webgl_qa.py
+          ls -lh /tmp/webgl_out
+
+      - name: Upload WebGL2 QA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vice-dusk-webgl2-qa
+          path: /tmp/webgl_out/*
+          retention-days: 7
+
   publish-release:
-    needs: render-shot
+    needs: [render-shot, webgl2-qa]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -82,7 +152,7 @@ jobs:
           path: /tmp/all_vice
           merge-multiple: true
 
-      - name: Build 2x2 Lookdev Contact Sheet & Publish Release
+      - name: Build 2x2 Contact Sheets & Publish Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -97,8 +167,17 @@ jobs:
               -filter_complex "[0:v]scale=640:360[a];[1:v]scale=640:360[b];[2:v]scale=640:360[c];[3:v]scale=640:360[d];[a][b]hstack=2[t];[c][d]hstack=2[bt];[t][bt]vstack=2[out]" \
               -map "[out]" -frames:v 1 /tmp/all_vice/vice_dusk_lookdev_2x2.jpg
           fi
+          if [ -f /tmp/all_vice/webgl_dusk_chase.png ] && [ -f /tmp/all_vice/webgl_gold_chase.png ]; then
+            ffmpeg -y -hide_banner -loglevel error \
+              -i /tmp/all_vice/webgl_dusk_chase.png \
+              -i /tmp/all_vice/webgl_dusk_low_hero.png \
+              -i /tmp/all_vice/webgl_neon_orbit.png \
+              -i /tmp/all_vice/webgl_gold_chase.png \
+              -filter_complex "[0:v]scale=640:360[a];[1:v]scale=640:360[b];[2:v]scale=640:360[c];[3:v]scale=640:360[d];[a][b]hstack=2[t];[c][d]hstack=2[bt];[t][bt]vstack=2[out]" \
+              -map "[out]" -frames:v 1 /tmp/all_vice/webgl_lookdev_2x2.jpg
+          fi
           TAG="vice-dusk-run-${{ github.run_number }}"
           gh release create "$TAG" /tmp/all_vice/* \
             --repo "${{ github.repository }}" \
-            --title "Vice Dusk 3D — Blender 5.0.1 Cycles AgX ($TAG)" \
-            --notes "4-shard parallel Blender 5.0.1 Cycles AgX + OIDN 2.x lookdev keyframes + tablet-ready hero car GLB."
+            --title "Vice Dusk 3D — Blender 5.0.1 Cycles AgX + WebGL2 QA ($TAG)" \
+            --notes "4-shard Blender 5.0.1 Cycles AgX + OIDN 2.x lookdev + GLB + real Linux x64 Playwright WebGL2 tablet QA."
