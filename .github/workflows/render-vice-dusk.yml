@@ -130,8 +130,8 @@ jobs:
                   br.close()
           finally:
               srv.terminate()
+              print("ERRORS:", errors, flush=True)
           (out / "webgl_qa_metrics.json").write_text(json.dumps({"errors": errors, "shots": metrics}, indent=2))
-          print("ERRORS:", errors, flush=True)
           EOF
           python3 /tmp/run_webgl_qa.py
           ls -lh /tmp/webgl_out

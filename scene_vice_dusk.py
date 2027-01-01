@@ -350,47 +350,56 @@ def build_world_twilight(assets_dir: Path):
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
 
-    # Clean Miami twilight sky gradient: warm coral-gold horizon -> rose-magenta -> indigo zenith
+    # Clean Miami twilight sky gradient: World Generated Z is 0.0 at horizon -> 1.0 at zenith!
+    # (FIXED v2 bug: v2 put orange at 0.515, turning the whole visible sky 0.0..0.42 pitch black!)
     cr = nt.nodes.new("ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].position = 0.0
-    cr.color_ramp.elements[0].color = hex_rgba("#12182C")
-    e0 = cr.color_ramp.elements.new(0.495)
-    e0.color = hex_rgba("#1B1E38")
-    e1 = cr.color_ramp.elements.new(0.515)
-    e1.color = hex_rgba("#FF7A45")
-    e2 = cr.color_ramp.elements.new(0.575)
-    e2.color = hex_rgba("#D9427B")
-    e3 = cr.color_ramp.elements.new(0.68)
-    e3.color = hex_rgba("#382068")
-    cr.color_ramp.elements[1].position = 0.90
-    cr.color_ramp.elements[1].color = hex_rgba("#090B1C")
-    nt.links.new(sep.outputs["Z"], cr.inputs["Fac"])
+    cr.color_ramp.elements[0].position = 0.00
+    cr.color_ramp.elements[0].color = hex_rgba("#FF7A48")
+    e1 = cr.color_ramp.elements.new(0.055)
+    e1.color = hex_rgba("#FF5468")
+    e2 = cr.color_ramp.elements.new(0.14)
+    e2.color = hex_rgba("#B8327E")
+    e3 = cr.color_ramp.elements.new(0.28)
+    e3.color = hex_rgba("#381D66")
+    e4 = cr.color_ramp.elements.new(0.50)
+    e4.color = hex_rgba("#111232")
+    cr.color_ramp.elements[1].position = 0.85
+    cr.color_ramp.elements[1].color = hex_rgba("#060818")
+    # Map Z with clamping so below-horizon reflections mirror deep coral-indigo dusk
+    clamp_z = nt.nodes.new("ShaderNodeMapRange")
+    clamp_z.clamp = True
+    clamp_z.inputs["From Min"].default_value = -0.02
+    clamp_z.inputs["From Max"].default_value = 0.78
+    clamp_z.inputs["To Min"].default_value = 0.0
+    clamp_z.inputs["To Max"].default_value = 1.0
+    nt.links.new(sep.outputs["Z"], clamp_z.inputs["Value"])
+    nt.links.new(clamp_z.outputs["Result"], cr.inputs["Fac"])
 
     # Subtle glowing sunset cloud bands across twilight sky
     cn = nt.nodes.new("ShaderNodeTexNoise")
-    cn.inputs["Scale"].default_value = 3.2
+    cn.inputs["Scale"].default_value = 3.6
     cn.inputs["Detail"].default_value = 6.0
-    cn.inputs["Roughness"].default_value = 0.55
+    cn.inputs["Roughness"].default_value = 0.56
     mp_c = nt.nodes.new("ShaderNodeMapping")
-    mp_c.inputs["Scale"].default_value = (1.8, 1.8, 8.5)
+    mp_c.inputs["Scale"].default_value = (1.6, 1.6, 7.5)
     nt.links.new(tc.outputs["Generated"], mp_c.inputs["Vector"])
     nt.links.new(mp_c.outputs["Vector"], cn.inputs["Vector"])
 
     c_ramp = nt.nodes.new("ShaderNodeValToRGB")
-    c_ramp.color_ramp.elements[0].position = 0.52
+    c_ramp.color_ramp.elements[0].position = 0.50
     c_ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
-    c_ramp.color_ramp.elements[1].position = 0.78
-    c_ramp.color_ramp.elements[1].color = (0.38, 0.38, 0.38, 1.0)
+    c_ramp.color_ramp.elements[1].position = 0.76
+    c_ramp.color_ramp.elements[1].color = (0.48, 0.48, 0.48, 1.0)
     nt.links.new(cn.outputs["Fac"], c_ramp.inputs["Fac"])
 
     c_mix = nt.nodes.new("ShaderNodeMix")
     c_mix.data_type = "RGBA"
-    c_mix.inputs["B"].default_value = hex_rgba("#FFA46B")
+    c_mix.inputs["B"].default_value = hex_rgba("#FFAA6E")
     nt.links.new(c_ramp.outputs["Color"], c_mix.inputs["Factor"])
     nt.links.new(cr.outputs["Color"], c_mix.inputs["A"])
 
     nt.links.new(c_mix.outputs["Result"], bg_cam.inputs["Color"])
-    bg_cam.inputs["Strength"].default_value = 1.65
+    bg_cam.inputs["Strength"].default_value = 1.55
 
     # IBL background: blend gradient with HDRI for crisp metallic car reflections
     hdr_img = load_image_safe(assets_dir, "sunset_jhbcentral_1k.hdr")
@@ -515,8 +524,8 @@ def build_spoked_wheel(name, loc, radius, width, col, mats, is_left: bool):
     set_smooth(tire)
     tire.parent = wheel_root
 
-    # 2. Deep-dish alloy barrel
-    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=r_in * 1.02, depth=width * 0.82, location=(0, 0, 0), rotation=(0, math.pi / 2, 0))
+    # 2. Deep-dish alloy barrel (shortened so spokes + rotor + crimson caliper stay 100% visible!)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=r_in * 0.99, depth=width * 0.56, location=(-sx * hw * 0.14, 0, 0), rotation=(0, math.pi / 2, 0))
     barrel = bpy.context.active_object
     barrel.name = f"{name}_Barrel"
     barrel.data.materials.append(mats["dark_metal"])
@@ -528,7 +537,7 @@ def build_spoked_wheel(name, loc, radius, width, col, mats, is_left: bool):
     bpy.ops.mesh.primitive_torus_add(
         major_radius=r_in * 0.99, minor_radius=0.018,
         major_segments=28, minor_segments=10,
-        location=(sx * hw * 0.78, 0, 0), rotation=(0, math.pi / 2, 0)
+        location=(sx * hw * 0.84, 0, 0), rotation=(0, math.pi / 2, 0)
     )
     lip = bpy.context.active_object
     lip.name = f"{name}_Lip"
@@ -537,20 +546,20 @@ def build_spoked_wheel(name, loc, radius, width, col, mats, is_left: bool):
     set_smooth(lip)
     lip.parent = wheel_root
 
-    # 4. 5-Twin (10) sculpted angled alloy spokes + center hub cap
+    # 4. 5-Twin (10) sculpted angled alloy spokes pushed OUTWARD + center hub cap
     for k in range(5):
-        for off in (-0.11, 0.11):
+        for off in (-0.12, 0.12):
             ang = k * (2 * math.pi / 5) + off
             sp = make_box(
                 f"{name}_Spoke_{k}_{off:+.2f}",
-                (0.032, 0.032, r_in * 0.92),
-                (sx * hw * 0.62, math.sin(ang) * r_in * 0.48, math.cos(ang) * r_in * 0.48),
+                (0.036, 0.030, r_in * 0.94),
+                (sx * hw * 0.78, math.sin(ang) * r_in * 0.49, math.cos(ang) * r_in * 0.49),
                 mats["chrome"], col, bevel_width=0.006, bevel_segs=1,
                 rot=(ang + (0.08 if off > 0 else -0.08), 0, 0)
             )
             sp.parent = wheel_root
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.058, depth=0.06, location=(sx * hw * 0.68, 0, 0), rotation=(0, math.pi / 2, 0))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.062, depth=0.07, location=(sx * hw * 0.82, 0, 0), rotation=(0, math.pi / 2, 0))
     hub = bpy.context.active_object
     hub.name = f"{name}_Hub"
     hub.data.materials.append(mats["chrome"])
@@ -558,8 +567,8 @@ def build_spoked_wheel(name, loc, radius, width, col, mats, is_left: bool):
     set_smooth(hub)
     hub.parent = wheel_root
 
-    # 5. Brake rotor disc + crimson anodized caliper
-    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=r_in * 0.74, depth=0.028, location=(sx * hw * 0.18, 0, 0), rotation=(0, math.pi / 2, 0))
+    # 5. Brake rotor disc + crimson anodized caliper clearly visible behind spokes!
+    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=r_in * 0.78, depth=0.028, location=(sx * hw * 0.48, 0, 0), rotation=(0, math.pi / 2, 0))
     rotor = bpy.context.active_object
     rotor.name = f"{name}_Rotor"
     rotor.data.materials.append(mats["rotor_steel"])
@@ -567,7 +576,7 @@ def build_spoked_wheel(name, loc, radius, width, col, mats, is_left: bool):
     set_smooth(rotor)
     rotor.parent = wheel_root
 
-    cal = make_box(f"{name}_Caliper", (0.075, 0.095, 0.16), (sx * hw * 0.24, -r_in * 0.56, 0.04), mats["caliper_red"], col, bevel_width=0.015, bevel_segs=2)
+    cal = make_box(f"{name}_Caliper", (0.085, 0.105, 0.175), (sx * hw * 0.56, -r_in * 0.56, 0.05), mats["caliper_red"], col, bevel_width=0.016, bevel_segs=2)
     cal.parent = wheel_root
 
     return wheel_root
@@ -615,12 +624,12 @@ def build_hero_coupe(col, mats):
     ]
     attach(loft_half_shell("GT_RoofCap", roof_stations, mats["car_paint"], col, subsurf_levels=2))
 
-    # Carbon front splitter + side skirts + rear diffuser with vertical aero strakes
-    attach(make_box("GT_Splitter", (2.06, 0.56, 0.045), (0, 2.02, 0.17), mats["carbon"], col, 0.015, 2))
+    # Carbon front splitter (tucked flush under bumper!) + tucked side skirts + rear diffuser
+    attach(make_box("GT_Splitter", (1.84, 0.42, 0.048), (0, 1.88, 0.215), mats["carbon"], col, 0.016, 2))
     for sx in (-1, 1):
-        attach(make_box(f"GT_Skirt_{sx}", (0.14, 1.88, 0.065), (sx * 0.99, 0.0, 0.18), mats["carbon"], col, 0.015, 2))
-        attach(make_box(f"GT_Mirror_{sx}", (0.20, 0.16, 0.09), (sx * 0.96, 0.44, 0.91), mats["car_paint"], col, 0.035, 2))
-        attach(make_box(f"GT_MirrorStalk_{sx}", (0.12, 0.05, 0.08), (sx * 0.88, 0.44, 0.86), mats["dark_trim"], col, 0.01, 1))
+        attach(make_box(f"GT_Skirt_{sx}", (0.14, 1.78, 0.075), (sx * 0.86, 0.0, 0.225), mats["carbon"], col, 0.016, 2))
+        attach(make_box(f"GT_Mirror_{sx}", (0.20, 0.16, 0.09), (sx * 0.94, 0.44, 0.90), mats["car_paint"], col, 0.035, 2))
+        attach(make_box(f"GT_MirrorStalk_{sx}", (0.12, 0.05, 0.08), (sx * 0.86, 0.44, 0.85), mats["dark_trim"], col, 0.01, 1))
     # Rear glossy dark fascia inset panel (houses the neon tailbar!)
     attach(make_box("GT_RearFascia", (1.66, 0.12, 0.24), (0, -2.23, 0.68), mats["dark_trim"], col, 0.03, 2))
     attach(make_box("GT_Diffuser", (1.62, 0.28, 0.19), (0, -2.18, 0.26), mats["carbon"], col, 0.02, 2))
@@ -644,20 +653,20 @@ def build_hero_coupe(col, mats):
         set_smooth(ex)
         attach(ex)
 
-    # Recessed LED headlight projector strips (front)
+    # Recessed LED headlight projector strips tucked cleanly inside front fascia
     for sx in (-1, 1):
-        attach(make_box(f"GT_HLHousing_{sx}", (0.44, 0.18, 0.10), (sx * 0.62, 2.08, 0.56), mats["dark_trim"], col, 0.02, 2, rot=(0, 0, sx * math.radians(-14))))
-        attach(make_box(f"GT_Headlight_{sx}", (0.38, 0.06, 0.048), (sx * 0.62, 2.16, 0.565), mats["headlight"], col, 0.012, 2, rot=(0, 0, sx * math.radians(-14))))
+        attach(make_box(f"GT_HLHousing_{sx}", (0.42, 0.18, 0.09), (sx * 0.58, 1.98, 0.54), mats["dark_trim"], col, 0.02, 2, rot=(0, 0, sx * math.radians(-16))))
+        attach(make_box(f"GT_Headlight_{sx}", (0.36, 0.06, 0.042), (sx * 0.58, 2.055, 0.545), mats["headlight"], col, 0.012, 2, rot=(0, 0, sx * math.radians(-16))))
 
     # Continuous Vice signature rear neon LED tailbar (hot magenta-red tube, casts REAL glossy reflections!)
     attach(make_box("GT_Tailbar", (1.62, 0.055, 0.055), (0, -2.295, 0.70), mats["taillight"], col, 0.018, 2))
     # Subtle rear license plate recess glow
     attach(make_box("GT_Plate", (0.36, 0.02, 0.15), (0, -2.275, 0.50), mats["stucco_cream"], col, 0.005, 1))
 
-    # 4 Detailed Spoked Wheels with brake rotors & crimson calipers (flush widebody stance!)
+    # 4 Detailed Spoked Wheels tucked flush inside widebody arches!
     for sx in (-1, 1):
         for sy, rw in ((1.30, 0.34), (-1.28, 0.36)):
-            attach(build_spoked_wheel(f"GT_Wheel_{sx}_{sy:+.1f}", (sx * 0.98, sy, rw), rw, 0.27 if sy > 0 else 0.30, col, mats, is_left=(sx < 0)))
+            attach(build_spoked_wheel(f"GT_Wheel_{sx}_{sy:+.1f}", (sx * 0.89, sy, rw), rw, 0.27 if sy > 0 else 0.30, col, mats, is_left=(sx < 0)))
 
     # FIXED v1 DEFECT: Subtle ambient pink bounce pool — HIDDEN from camera & glossy rays!
     # The physical GT_Tailbar tube produces the razor-sharp natural reflection in puddles!
@@ -799,32 +808,45 @@ def build_art_deco_hotel(name, x, y, w, d, h, col, mats, stucco_mat, neon_mat, a
     front_x = x - w / 2 if x > 0 else x + w / 2
     out_sgn = -1.0 if x > 0 else 1.0
 
-    # Deep ground-floor glowing lobby colonnade + striped pastel awning
-    make_box(f"{name}_LobbyRecess", (0.55, d * 0.80, 4.4), (front_x + out_sgn * 0.12, y, 2.2), mats["glass_warm"], col)
-    for col_y in (-d * 0.36, -d * 0.18, d * 0.18, d * 0.36):
-        make_box(f"{name}_Column_{col_y:+.1f}", (0.65, 0.55, 4.6), (front_x + out_sgn * 0.28, y + col_y, 2.3), mats["stucco_cream"], col, 0.08, 2)
+    # Deep ground-floor glowing cafe storefront bays + vertical mullions + striped pastel awning
+    for bi in range(4):
+        by = y - d * 0.33 + bi * (d * 0.22)
+        make_box(f"{name}_LobbyBay_{bi}", (0.18, 3.3, 3.8), (front_x + out_sgn * 0.12, by, 1.9), mats["glass_warm"], col)
+        make_box(f"{name}_LobbyFrame_{bi}", (0.28, 0.20, 4.1), (front_x + out_sgn * 0.16, by - 1.72, 2.05), mats["dark_metal"], col)
+        make_box(f"{name}_LobbyMull_{bi}", (0.26, 0.10, 3.9), (front_x + out_sgn * 0.18, by, 1.95), mats["dark_metal"], col)
+        make_box(f"{name}_LobbyTrans_{bi}", (0.26, 3.4, 0.12), (front_x + out_sgn * 0.18, by, 3.05), mats["dark_metal"], col)
+    # Cafe sidewalk patio umbrellas
+    for ui in (-1, 1):
+        uy = y + ui * 4.8
+        make_box(f"{name}_UmbPole_{ui}", (0.08, 0.08, 2.5), (front_x + out_sgn * 2.1, uy, 1.25), mats["dark_metal"], col)
+        bpy.ops.mesh.primitive_cone_add(vertices=8, radius=1.25, depth=0.45, location=(front_x + out_sgn * 2.1, uy, 2.55))
+        uc = bpy.context.active_object
+        uc.name = f"{name}_Umbrella_{ui}"
+        uc.data.materials.append(mats["awning_coral"] if ui < 0 else mats["stucco_mint"])
+        link_obj(uc, col)
     # Cantilevered cafe awning sloping toward sidewalk
     make_box(f"{name}_Awning", (2.6, d * 0.78, 0.14), (front_x + out_sgn * 1.45, y, 4.45), mats["awning_coral"], col, 0.03, 1, rot=(0, out_sgn * math.radians(12), 0))
     # Subtle warm neon awning edge strip
     make_box(f"{name}_AwningNeon", (0.10, d * 0.78, 0.10), (front_x + out_sgn * 2.7, y, 4.20), accent_neon_mat, col, 0.02, 1)
 
-    # Floors: eyebrow ledges, recessed mullioned window bays, balconies & railings
+    # Floors: eyebrow ledges, un-occluded glowing/reflective mullioned window bays, balconies & railings
     for fz in range(6, int(h) - 2, 4):
         # Iconic horizontal streamline eyebrow ledge
         make_box(f"{name}_Eyebrow_{fz}", (w + 1.4, d + 0.8, 0.26), (x, y, fz), mats["stucco_cream"], col, 0.12, 3)
         # Balcony railing bar
         make_box(f"{name}_Rail_{fz}", (0.06, d * 0.78, 0.06), (front_x + out_sgn * 0.65, y, fz + 0.92), mats["dark_metal"], col)
-        # Individual mullioned window bays (4 distinct windows per floor instead of 1 giant sticker!)
+        # Individual mullioned window bays (FIXED v2 occlusion: WinPane now sits IN FRONT of dark backing!)
         for bi in range(4):
             wy = y - d * 0.33 + bi * (d * 0.22)
-            # Dark frame surround
-            make_box(f"{name}_WinFrame_{fz}_{bi}", (0.28, 3.0, 2.4), (front_x + out_sgn * 0.08, wy, fz + 1.75), mats["dark_metal"], col, 0.02, 1)
-            # Alternating dark glass & warm/cool lit interior room
-            lit = ((fz // 4) + bi + int(abs(y))) % 3
-            wmat = mats["glass_warm"] if lit == 0 else (mats["skyline_glass"] if lit == 1 else mats["glass_cool"])
-            make_box(f"{name}_WinPane_{fz}_{bi}", (0.14, 2.68, 2.12), (front_x + out_sgn * 0.14, wy, fz + 1.75), wmat, col)
-            # Vertical center mullion
-            make_box(f"{name}_Mull_{fz}_{bi}", (0.18, 0.09, 2.2), (front_x + out_sgn * 0.22, wy, fz + 1.75), mats["stucco_cream"], col)
+            # Dark frame surround recessed behind glowing glass pane
+            make_box(f"{name}_WinFrame_{fz}_{bi}", (0.16, 3.05, 2.48), (front_x + out_sgn * 0.04, wy, fz + 1.75), mats["dark_metal"], col, 0.02, 1)
+            # Rich warm amber / subtle cyan / dark reflective night glass rhythm
+            lit = ((fz // 4) + bi + int(abs(y))) % 4
+            wmat = mats["glass_warm"] if lit in (0, 2) else (mats["skyline_glass"] if lit == 1 else mats["glass_cool"])
+            make_box(f"{name}_WinPane_{fz}_{bi}", (0.10, 2.68, 2.12), (front_x + out_sgn * 0.16, wy, fz + 1.75), wmat, col)
+            # Vertical & horizontal center mullions sitting cleanly outside glass
+            make_box(f"{name}_Mull_{fz}_{bi}", (0.10, 0.10, 2.22), (front_x + out_sgn * 0.23, wy, fz + 1.75), mats["stucco_cream"], col)
+            make_box(f"{name}_MullH_{fz}_{bi}", (0.10, 2.74, 0.08), (front_x + out_sgn * 0.23, wy, fz + 1.78), mats["stucco_cream"], col)
 
     # Central vertical Art Deco blade sign with twin glowing neon tubes + spire
     fin_x = front_x + out_sgn * 0.85
@@ -1011,9 +1033,9 @@ def main():
         "neon_cyan": make_emissive_clamped_mat("NeonCyan", "#00E5FF", 16.0, 5.5),
         "sodium_emit": make_emissive_clamped_mat("SodiumLamp", "#FF9B3D", 28.0, 6.5),
         "dark_metal": make_pbr_mat("DarkMetal", "#1E222B", metallic=0.88, roughness=0.34),
-        "palm_trunk": make_pbr_mat("PalmTrunk", "#8A857C", roughness=0.86, bump_scale=24.0, bump_strength=0.22),
-        "palm_crownshaft": make_pbr_mat("PalmCrownshaft", "#4A6B3A", roughness=0.40, coat=0.25),
-        "palm_frond": make_pbr_mat("PalmFrond", "#2D4C22", roughness=0.46, coat=0.28, coat_rough=0.26, sss_weight=0.35, sss_scale=0.02),
+        "palm_trunk": make_pbr_mat("PalmTrunk", "#6C655D", roughness=0.90, bump_scale=18.0, bump_strength=0.42),
+        "palm_crownshaft": make_pbr_mat("PalmCrownshaft", "#3E6232", roughness=0.42, coat=0.22),
+        "palm_frond": make_pbr_mat("PalmFrond", "#27481E", roughness=0.44, coat=0.30, coat_rough=0.24, sss_weight=0.38, sss_scale=0.025),
         # Hero sports coupe materials (Gemini Neon dual-tone sunset magenta -> teal pearl flop!)
         "car_paint": make_pbr_mat("VicePearlPaint", "#8C1D5A", dual_tone_hex="#19828C", metallic=0.86, roughness=0.14, ior=1.52, coat=1.0, coat_rough=0.025),
         "car_glass": make_pbr_mat("CarTintedGlass", "#080C14", metallic=0.14, roughness=0.03, ior=1.52, coat=1.0, coat_rough=0.02),
@@ -1066,15 +1088,26 @@ def main():
     for spec in hotel_specs:
         build_art_deco_hotel(*spec[:6], col_city, mats, *spec[6:])
 
-    # 3. Distant Miami Glass Skyline Towers
+    # 3. Distant Miami Glass Skyline Towers (dark sleek curtain walls + pinpoint rooftop beacons!)
     for i in range(11):
-        tx = 54.0 + rng.uniform(-6, 20)
+        tx = 56.0 + rng.uniform(-6, 20)
         ty = 20.0 + i * 18.0
         tw = rng.uniform(16, 24)
         td = rng.uniform(16, 24)
         th = rng.uniform(48, 102)
-        make_box(f"Skyline_{i}", (tw, td, th), (tx, ty, th / 2), mats["skyline_glass"], col_city, 0.45, 2)
-        make_box(f"SkylineCrown_{i}", (tw + 0.3, td + 0.3, 0.45), (tx, ty, th + 0.35), mats["neon_cyan"] if i % 2 == 0 else mats["neon_pink"], col_city, 0.05, 1)
+        make_box(f"Skyline_{i}", (tw, td, th), (tx, ty, th / 2), mats["skyline_glass"], col_city, 0.25, 1)
+        make_box(f"SkylineCrown_{i}", (tw + 0.25, td + 0.25, 0.28), (tx, ty, th + 0.22), mats["neon_cyan"] if i % 2 == 0 else mats["neon_pink"], col_city, 0.03, 1)
+        # Subtle warm interior lit bands on glass towers
+        for bz in range(18, int(th) - 6, 10):
+            if (bz + i) % 3 != 0:
+                make_box(f"SkyBand_{i}_{bz}", (0.20, td * 0.72, 1.0), (tx - tw / 2 - 0.05, ty, bz), mats["glass_warm"], col_city)
+
+    # Distant horizon causeway towers so the road never ends into empty black void!
+    for i in range(6):
+        hx = -18.0 + i * 11.5
+        ht = 22.0 + (i % 3) * 14.0
+        make_box(f"HorizonTower_{i}", (9.5, 9.5, ht), (hx, 208.0 + (i % 2) * 12.0, ht / 2), mats["skyline_glass"], col_city, 0.2, 1)
+        make_box(f"HorizonGlow_{i}", (9.7, 9.7, 0.35), (hx, 208.0 + (i % 2) * 12.0, ht + 0.2), mats["neon_pink"] if i % 2 == 0 else mats["neon_cyan"], col_city)
 
     # 4. Royal Palm Trees lining both sides of Ocean Drive
     for idx, py in enumerate(range(-6, 134, 14)):

@@ -617,14 +617,14 @@
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.84 });
 
     // Smooth curved sports coupe side profile extruded across width!
-    const cp = new THREE.Shape();
-    cp.moveTo(-2.18, 0.22); cp.lineTo(2.12, 0.22);
-    cp.quadraticCurveTo(2.26, 0.30, 2.20, 0.56);
-    cp.quadraticCurveTo(1.70, 0.78, 0.90, 0.86);
-    cp.quadraticCurveTo(0.28, 0.90, -1.20, 0.94);
-    cp.quadraticCurveTo(-2.10, 0.92, -2.24, 0.68);
-    cp.lineTo(-2.24, 0.28);
-    const bodyGeo = new THREE.ExtrudeGeometry(cp, { depth: 1.92, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 3, curveSegments: 10 });
+    const carProf = new THREE.Shape();
+    carProf.moveTo(-2.18, 0.22); carProf.lineTo(2.12, 0.22);
+    carProf.quadraticCurveTo(2.26, 0.30, 2.20, 0.56);
+    carProf.quadraticCurveTo(1.70, 0.78, 0.90, 0.86);
+    carProf.quadraticCurveTo(0.28, 0.90, -1.20, 0.94);
+    carProf.quadraticCurveTo(-2.10, 0.92, -2.24, 0.68);
+    carProf.lineTo(-2.24, 0.28);
+    const bodyGeo = new THREE.ExtrudeGeometry(carProf, { depth: 1.92, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 3, curveSegments: 10 });
     bodyGeo.center();
     bodyGeo.rotateY(Math.PI / 2); // nose along -Z
     const bodyMesh = new THREE.Mesh(bodyGeo, paintMat);
