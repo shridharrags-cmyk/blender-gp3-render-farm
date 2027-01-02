@@ -1,0 +1,89 @@
+name: NYC Velo Hero Landmarks (Blender 5.0.1 Cycles AgX + GLB)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'nyc_velo/build_nyc_landmarks.py'
+      - '.github/workflows/render-nyc-landmarks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render-shot:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 5.0.1
+        uses: actions/cache@v4
+        with:
+          path: /tmp/blender-5.0.1
+          key: blender-501-linux-x64-v1
+
+      - name: Setup Headless Blender 5.0.1
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgles2 libgl1-mesa-dri libglx-mesa0 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libice6 libgomp1 > /dev/null
+          if [ ! -x /tmp/blender-5.0.1/blender ]; then
+            mkdir -p /tmp/blender-5.0.1
+            curl -fsSL --retry 5 "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz" | tar -xJ --strip-components=1 -C /tmp/blender-5.0.1
+          fi
+
+      - name: Render NYC Landmark Shot ${{ matrix.shot }} + Export GLBs
+        run: |
+          mkdir -p /tmp/nyc_lm_out
+          SHOT_ARG="${{ matrix.shot }}"
+          /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
+            -P nyc_velo/build_nyc_landmarks.py -- \
+            --out /tmp/nyc_lm_out --samples 48 --res-x 1280 --res-y 720 --shot "$SHOT_ARG"
+          if [ "$SHOT_ARG" = "1" ]; then
+            /tmp/blender-5.0.1/blender -b --factory-startup --python-exit-code 1 \
+              -P nyc_velo/build_nyc_landmarks.py -- \
+              --out /tmp/nyc_lm_out --samples 4 --res-x 320 --res-y 180 --shot export
+          fi
+          ls -lh /tmp/nyc_lm_out
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyc-landmarks-shot-${{ matrix.shot }}
+          path: /tmp/nyc_lm_out/*
+          retention-days: 7
+
+  publish-release:
+    needs: render-shot
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Shots & GLBs
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/all_lm
+          merge-multiple: true
+
+      - name: Build 2x2 Contact Sheet & Publish Release
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ls -lh /tmp/all_lm
+          PNGS=$(find /tmp/all_lm -maxdepth 1 -name "*.png" | sort | head -n 4)
+          echo "PNGS: $PNGS"
+          if [ "$(echo "$PNGS" | wc -l)" -eq 4 ]; then
+            set -- $PNGS
+            ffmpeg -y -hide_banner -loglevel error \
+              -i "$1" -i "$2" -i "$3" -i "$4" \
+              -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0,scale=1920:-1" \
+              -frames:v 1 /tmp/all_lm/nyc_landmarks_2x2.jpg
+          fi
+          TAG="nyc-landmarks-run-${{ github.run_number }}"
+          mapfile -t ASSETS < <(find /tmp/all_lm -maxdepth 1 -type f | sort)
+          gh release create "$TAG" "${ASSETS[@]}" \
+            --title "NYC Velo Hero Landmarks #${{ github.run_number }}" \
+            --notes "6 Blender 5.0.1 Cycles AgX hero landmarks (.glb + beauty renders)."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
