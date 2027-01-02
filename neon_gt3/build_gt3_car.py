@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-build_gt3_car.py (b2) — Headless Blender 5.0.1 Production Script
-Porsche 911 GT3 R (#17) Lime-Yellow & Deep Jet Matte-Carbon Race Car
+build_gt3_car.py (b3) — Headless Blender 5.0.1 Production Script
+Porsche 911 GT3 R (#17) Chartreuse-Lime & Deep Jet Matte-Carbon Race Car
 
 Compatible with GitHub Actions (blender-5.0.1-linux-x64) and Google Colab.
 Dependencies: Python stdlib + bpy + bmesh + mathutils + numpy only (no PIL/Pillow).
@@ -121,7 +121,6 @@ def eval_catmull_rom_1d(knots, x):
     if x >= knots[-1][0]:
         return knots[-1][1]
     n = len(knots)
-    # Locate segment i such that knots[i][0] <= x <= knots[i+1][0]
     lo, hi = 0, n - 2
     while lo <= hi:
         mid = (lo + hi) // 2
@@ -145,7 +144,6 @@ def eval_catmull_rom_1d(knots, x):
     t2 = t * t
     t3 = t2 * t
 
-    # Finite-difference Catmull-Rom tangents scaled to segment length
     m1 = ((y2 - y0) / (x2 - x0 + 1e-9)) * dx if i > 0 else (y2 - y1)
     m2 = ((y3 - y1) / (x3 - x1 + 1e-9)) * dx if i + 1 < n - 1 else (y2 - y1)
 
@@ -428,127 +426,11 @@ def draw_sdf_arc_text(
 # 3. HIGH-RES LIVERY, MASK & TECHNICAL TEXTURE GENERATORS
 # =============================================================================
 
-def generate_all_textures(tex_dir):
-    """Generate every PNG texture via NumPy, save to disk, reload, pack, and log stats."""
-    os.makedirs(tex_dir, exist_ok=True)
-    textures = {}
+def gen_body_livery_tex(tex_dir):
+    """Generate crisp Object-projected Top & Side body livery masks + carbon twill."""
+    out = {}
 
-    # 3.1 License Plate: "GT3-R #17" (EU style white plate with blue left bar)
-    w, h = 1024, 256
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    c[..., 0:3] = 0.94
-    c[..., 3] = 1.0
-    border = 10
-    c[:border, :, 0:3] = 0.05
-    c[-border:, :, 0:3] = 0.05
-    c[:, :border, 0:3] = 0.05
-    c[:, -border:, 0:3] = 0.05
-    c[border:-border, border:115, 0] = 0.05
-    c[border:-border, border:115, 1] = 0.18
-    c[border:-border, border:115, 2] = 0.62
-    draw_sdf_text(c, "D", 62, 185, 36, 52, 6, 8.0, (255, 255, 255, 255))
-    yy, xx = np.mgrid[0:h, 0:w]
-    for s in range(12):
-        ang = 2.0 * math.pi * s / 12.0
-        sx = 62 + 24 * math.cos(ang)
-        sy = 78 + 24 * math.sin(ang)
-        star = ((xx - sx) ** 2 + (yy - sy) ** 2) < 12.0
-        c[star, 0:3] = (0.98, 0.85, 0.12)
-    draw_sdf_text(c, "GT3-R #17", 560, 128, 74, 142, 16, 18.0, (12, 14, 18, 255), italic_shear=0.04)
-    textures["plate"] = save_load_pack_texture(os.path.join(tex_dir, "license_plate.png"), c, "sRGB")
-
-    # 3.2 Clean Door Livery (#17 + GRAN TURISMO + DUNLOP + Angled D Arrow ONLY — zero ugly grey rear trapezoid!)
-    w, h = 1536, 768
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    jet_blk = (13, 15, 18, 255)
-    lime_yel = (206, 224, 34, 255)
-    # Number plate box
-    draw_filled_polygon(c, [(170, 130), (610, 130), (565, 625), (125, 625)], jet_blk)
-    draw_filled_polygon(c, [(188, 265), (565, 265), (538, 525), (160, 525)], lime_yel)
-    draw_sdf_text(c, "GRAN TURISMO", 385, 198, 24, 36, 6, 6.0, (242, 245, 248, 255), italic_shear=0.10)
-    draw_sdf_text(c, "17", 362, 395, 132, 196, 26, 32.0, jet_blk, italic_shear=0.12)
-    draw_sdf_text(c, "DUNLOP", 352, 572, 42, 44, 10, 8.5, lime_yel, italic_shear=0.10)
-    # Sweeping angled black D-arrow graphic cleanly to the right of #17
-    draw_filled_polygon(
-        c,
-        [(690, 96), (1185, 330), (1185, 395), (655, 665), (595, 665), (1065, 362), (650, 96)],
-        jet_blk,
-    )
-    draw_filled_polygon(c, [(720, 198), (1015, 362), (720, 525)], jet_blk)
-    draw_filled_polygon(c, [(752, 242), (945, 362), (752, 482)], lime_yel)
-    draw_sdf_text(c, "D", 825, 362, 92, 118, 10, 22.0, jet_blk, italic_shear=0.08)
-    textures["door_livery"] = save_load_pack_texture(os.path.join(tex_dir, "door_livery.png"), c, "sRGB")
-
-    # 3.3 Windshield Sunstrip ("GRAN TURISMO")
-    w, h = 1536, 256
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    c[..., 0:3] = (0.025, 0.028, 0.032)
-    c[..., 3] = 0.99
-    c[-14:, :, 0:3] = (0.78, 0.86, 0.10)
-    draw_sdf_text(c, "GRAN TURISMO", w * 0.5, h * 0.48, 66, 98, 22, 15.0, (242, 245, 248, 255), italic_shear=0.12)
-    textures["sunstrip"] = save_load_pack_texture(os.path.join(tex_dir, "sunstrip.png"), c, "sRGB")
-
-    # 3.4 Nose "DUNLOP" Decal (crisp jet-black with flying-D arrow)
-    w, h = 1024, 256
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    draw_filled_polygon(c, [(36, 72), (148, 128), (36, 184)], jet_blk)
-    draw_filled_polygon(c, [(56, 95), (120, 128), (56, 161)], lime_yel)
-    draw_sdf_text(c, "DUNLOP", 568, 128, 108, 138, 20, 28.0, jet_blk, italic_shear=0.14)
-    textures["nose_dunlop"] = save_load_pack_texture(os.path.join(tex_dir, "nose_dunlop.png"), c, "sRGB")
-
-    # 3.5 Lower Front Bumper "GRAN TURISMO" Decal (compact & unclipped)
-    w, h = 1024, 256
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    draw_filled_polygon(c, [(170, 52), (340, 52), (324, 82), (154, 82)], jet_blk)
-    draw_filled_polygon(c, [(360, 52), (512, 52), (496, 82), (344, 82)], jet_blk)
-    draw_sdf_text(c, "GRAN TURISMO", 512, 152, 60, 82, 12, 15.0, jet_blk, italic_shear=0.10)
-    textures["bumper_gt"] = save_load_pack_texture(os.path.join(tex_dir, "bumper_gt.png"), c, "sRGB")
-
-    # 3.6 Tire Sidewall Texture (upright yellow "DUNLOP" arcs on deep matte rubber)
-    w, h = 1024, 1024
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    c[..., 0:3] = (0.028, 0.030, 0.034)
-    c[..., 3] = 1.0
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    rr = np.sqrt((xx - 512.0) ** 2 + (yy - 512.0) ** 2)
-    ring = ((np.abs(rr - 465.0) < 3.0) | (np.abs(rr - 340.0) < 2.5)).astype(np.float32)
-    c[..., 0:3] += ring[..., None] * 0.012
-    draw_sdf_arc_text(
-        c, "DUNLOP", 512.0, 512.0, 406.0, math.pi * 0.5, 1.12, 66.0, 14.5, (238, 224, 24, 255), top_side=True
-    )
-    draw_sdf_arc_text(
-        c, "DUNLOP", 512.0, 512.0, 406.0, -math.pi * 0.5, 1.12, 66.0, 14.5, (238, 224, 24, 255), top_side=False
-    )
-    ang = np.arctan2(512.0 - yy, xx - 512.0)
-    for ang_deg in [0, 180]:
-        da = np.abs((ang - math.radians(ang_deg) + math.pi) % (2 * math.pi) - math.pi)
-        dash = (np.abs(rr - 406.0) < 12.0) & (da < math.radians(9))
-        c[dash, 0:3] = (0.93, 0.88, 0.10)
-    textures["tire_sidewall"] = save_load_pack_texture(os.path.join(tex_dir, "tire_sidewall.png"), c, "sRGB")
-
-    # 3.7 Cross-Drilled Brushed-Steel Brake Rotor Texture
-    w, h = 1024, 1024
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    rr = np.sqrt((xx - 512.0) ** 2 + (yy - 512.0) ** 2)
-    grooves = 0.62 + 0.08 * np.sin(rr * 0.75) + 0.04 * np.sin(rr * 2.1 + 0.5)
-    c[..., 0] = grooves * 0.96
-    c[..., 1] = grooves * 0.97
-    c[..., 2] = grooves * 1.00
-    c[..., 3] = 1.0
-    c[rr < 235.0, 0:3] = 0.10
-    for arm in range(18):
-        base_a = 2.0 * math.pi * arm / 18.0
-        for step in range(4):
-            hr = 285.0 + step * 52.0
-            ha = base_a + step * 0.075
-            hx = 512.0 + hr * math.cos(ha)
-            hy = 512.0 + hr * math.sin(ha)
-            hole = ((xx - hx) ** 2 + (yy - hy) ** 2) < (10.5 ** 2)
-            c[hole, 0:3] = 0.02
-    textures["brake_rotor"] = save_load_pack_texture(os.path.join(tex_dir, "brake_rotor.png"), c, "sRGB")
-
-    # 3.8 Deep Jet 2x2 Carbon Twill Weave Tile
+    # 3A. Deep Jet 2x2 Carbon Twill Weave Tile
     w, h = 256, 256
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     cell = 16.0
@@ -560,33 +442,18 @@ def generate_all_textures(tex_dir):
     is_warp = phase < 2
     shade = np.where(
         is_warp,
-        0.045 + 0.026 * np.sin(fx * math.pi),
-        0.030 + 0.018 * np.sin(fy * math.pi),
+        0.042 + 0.024 * np.sin(fx * math.pi),
+        0.026 + 0.016 * np.sin(fy * math.pi),
     )
     c = np.zeros((h, w, 4), dtype=np.float32)
     c[..., 0] = shade * 0.92
     c[..., 1] = shade * 0.96
     c[..., 2] = shade * 1.06
     c[..., 3] = 1.0
-    textures["carbon_twill"] = save_load_pack_texture(os.path.join(tex_dir, "carbon_twill.png"), c, "Non-Color")
+    out["carbon_twill"] = save_load_pack_texture(os.path.join(tex_dir, "carbon_twill.png"), c, "Non-Color")
 
-    # 3.9 Glowing MoTeC Digital Telemetry Dash Screen
-    w, h = 512, 256
-    c = np.zeros((h, w, 4), dtype=np.float32)
-    c[..., 0:3] = (0.015, 0.02, 0.03)
-    c[..., 3] = 1.0
-    for i in range(10):
-        lx0 = 56 + i * 40
-        col = (0.12, 0.96, 0.25) if i < 5 else ((0.98, 0.85, 0.10) if i < 8 else (0.98, 0.14, 0.10))
-        c[18:42, lx0:lx0 + 28, 0:3] = col
-    draw_sdf_text(c, "4", 256, 138, 86, 118, 10, 16.0, (240, 248, 255, 255))
-    draw_sdf_text(c, "248", 108, 160, 34, 48, 8, 7.0, (90, 235, 130, 255))
-    draw_sdf_text(c, "1.34", 408, 160, 30, 44, 6, 6.0, (250, 210, 60, 255))
-    textures["dash_screen"] = save_load_pack_texture(os.path.join(tex_dir, "dash_screen.png"), c, "sRGB")
-
-    # 3.10 Crisp Object-Projected Top Body Livery Mask (Twin Hood Stripes + U-Duct + Rear Band)
+    # 3B. Top Body Livery Mask (TWO symmetric bold jet-black hood stripes + U-duct + headlight wells)
     # Maps X in [-1.15, +1.15] -> u in [0, 1], Y in [-2.35, +2.35] -> v in [0, 1]
-    # Note: row 0 = v=1 (+2.35 front), row h-1 = v=0 (-2.35 rear)
     w, h = 1024, 2048
     c = np.zeros((h, w, 4), dtype=np.float32)
     c[..., 3] = 1.0
@@ -594,41 +461,41 @@ def generate_all_textures(tex_dir):
     wx = (xx_px / (w - 1.0) - 0.5) * 2.30
     wy = (0.5 - yy_px / (h - 1.0)) * 4.70
 
-    # Deep U-shaped hood air extractor recess lined in matte carbon (y in [0.84, 1.54], |x| <= 0.32)
-    u_duct = (wy >= 0.84) & (wy <= 1.54) & (np.abs(wx) <= 0.31)
-    # Smooth curved front of U-duct
-    u_front_arc = (wy > 1.32) & (((wx / 0.31) ** 2 + ((wy - 1.32) / 0.24) ** 2) <= 1.0)
-    u_mask = ((wy >= 0.84) & (wy <= 1.32) & (np.abs(wx) <= 0.31)) | u_front_arc
+    # Deep U-shaped hood air extractor recess (y in [0.90, 1.48], |x| <= 0.30)
+    # Center lime-yellow spine splits cleanly forward from the U-duct down to the DUNLOP nose banner!
+    u_duct = (wy >= 0.90) & (wy <= 1.34) & (np.abs(wx) <= 0.28)
+    u_front_arc = (wy > 1.34) & (((wx / 0.28) ** 2 + ((wy - 1.34) / 0.16) ** 2) <= 1.0)
+    # Keep a crisp center lime-yellow spine across the nose forward of y=1.34 so there's ZERO "7/hook" blob!
+    u_mask = u_duct | u_front_arc
 
-    # TWO bold jet-black racing stripes running smoothly forward from the U-duct down toward the nose
-    # Flanking center yellow stripe (|x| from 0.145 to 0.325, tapering subtly toward nose y=+1.94)
-    t_nose = np.clip((wy - 0.84) / (1.96 - 0.84), 0.0, 1.0)
-    in_edge = 0.135 - 0.035 * t_nose
-    out_edge = 0.335 - 0.065 * t_nose
-    stripes = (wy >= 0.84) & (wy <= 1.94) & (np.abs(wx) >= in_edge) & (np.abs(wx) <= out_edge)
+    # TWO bold symmetric jet-black racing stripes flanking the U-duct & running cleanly forward to y=2.00!
+    t_nose = np.clip((wy - 0.84) / (2.00 - 0.84), 0.0, 1.0)
+    in_edge = 0.115 - 0.025 * t_nose
+    out_edge = 0.305 - 0.055 * t_nose
+    stripes = (wy >= 0.84) & (wy <= 2.00) & (np.abs(wx) >= in_edge) & (np.abs(wx) <= out_edge)
 
-    # Outer accent pinstripes flanking the twin hood stripes
+    # Crisp thin outer accent pinstripe beside each main stripe
     pin_in = out_edge + 0.018
     pin_out = out_edge + 0.032
-    pinstripes = (wy >= 0.86) & (wy <= 1.88) & (np.abs(wx) >= pin_in) & (np.abs(wx) <= pin_out)
+    pinstripes = (wy >= 0.86) & (wy <= 1.94) & (np.abs(wx) >= pin_in) & (np.abs(wx) <= pin_out)
 
-    # Recessed pitch-black headlight cavities (top mask also enforces black inside cavity)
+    # Pitch-black recessed headlight oval cavities
     hl_mask = np.zeros_like(wx, dtype=bool)
     for sgn in (-1.0, 1.0):
-        du = (wx - sgn * 0.675) / 0.135
-        dv = (wy - 1.655) / 0.175
+        du = (wx - sgn * 0.675) / 0.148
+        dv = (wy - 1.655) / 0.188
         hl_mask |= (du * du + dv * dv) <= 1.0
 
-    # Rear engine-cover upper louvers / recessed taillight fascia zone
-    rear_band = wy <= -2.14
+    # Rear horizontal taillight fascia band
+    rear_band = wy <= -2.13
 
     top_carbon = (u_mask | stripes | pinstripes | hl_mask | rear_band).astype(np.float32)
     c[..., 0] = top_carbon
     c[..., 1] = top_carbon
     c[..., 2] = top_carbon
-    textures["mask_top"] = save_load_pack_texture(os.path.join(tex_dir, "livery_mask_top.png"), c, "Non-Color")
+    out["mask_top"] = save_load_pack_texture(os.path.join(tex_dir, "livery_mask_top.png"), c, "Non-Color")
 
-    # 3.11 Crisp Object-Projected Side Body Livery Mask (Diagonal Rear-Quarter Swoosh + D-Scoop + Door Shutline + Front Mouth)
+    # 3C. Side Body Livery Mask (Diagonal Rear-Quarter Jet-Black Swoosh + D-Scoop + Door Shutline + Front Mouth)
     # Maps Y in [-2.35, +2.35] -> u in [0, 1], Z in [0.0, 1.40] -> v in [0, 1]
     w, h = 2048, 1024
     c = np.zeros((h, w, 4), dtype=np.float32)
@@ -637,28 +504,16 @@ def generate_all_textures(tex_dir):
     wy = (xx_px / (w - 1.0) - 0.5) * 4.70
     wz = (1.0 - yy_px / (h - 1.0)) * 1.40
 
-    # Aggressive diagonal swept jet-black rear-quarter livery boundary:
-    # Sweeps from upper C-pillar/haunch (y=-0.92, z=0.92) forward-down through the D-scoop (y=-0.62, z=0.56)
-    # and tapers cleanly forward along the lower rocker/side skirt (y=-0.10, z=0.14)!
     diag_y_boundary = -0.08 - (wz - 0.12) * 1.08
     rear_swoosh = (wy <= diag_y_boundary) & (wz <= 0.94)
-    # Keep upper rear decklid above Z=0.84 clean lime-yellow behind rear window (except tail fascia)
-    rear_swoosh &= ~((wz > 0.80) & (wy < -1.10) & (wy > -2.14))
+    rear_swoosh &= ~((wz > 0.80) & (wy < -1.10) & (wy > -2.13))
 
-    # Recessed D-shaped rear brake scoop interior (y in [-0.84, -0.58], z in [0.43, 0.72])
     d_scoop = (wy >= -0.84) & (wy <= -0.58) & (wz >= 0.43) & (wz <= 0.72)
-
-    # Lower sill / rocker matte-carbon strip
     sill_strip = (wz <= 0.145) & (wy >= -1.85) & (wy <= 1.85)
-
-    # Wide, deep recessed front radiator mouth (y >= 2.04, z <= 0.36)
-    front_mouth = (wy >= 2.04) & (wz <= 0.355)
-
-    # Recessed rear taillight fascia horizontal band (y <= -2.12, z in [0.60, 0.76]) & lower rear bumper diffuser cutout (y <= -1.96, z <= 0.34)
+    front_mouth = (wy >= 2.04) & (wz <= 0.345)
     rear_taillight_band = (wy <= -2.10) & (wz >= 0.61) & (wz <= 0.75)
     rear_diffuser_cut = (wy <= -1.94) & (wz <= 0.35)
 
-    # Subtle crisp door shutline seam (front edge y=0.68, rear edge y=-0.42, bottom z=0.16)
     door_front = (np.abs(wy - 0.68) < 0.0045) & (wz >= 0.16) & (wz <= 0.81)
     door_rear = (np.abs(wy - (-0.42)) < 0.0045) & (wz >= 0.16) & (wz <= 0.84)
     door_bot = (np.abs(wz - 0.165) < 0.004) & (wy >= -0.42) & (wy <= 0.68)
@@ -677,20 +532,170 @@ def generate_all_textures(tex_dir):
     c[..., 0] = side_carbon
     c[..., 1] = side_carbon
     c[..., 2] = side_carbon
-    textures["mask_side"] = save_load_pack_texture(os.path.join(tex_dir, "livery_mask_side.png"), c, "Non-Color")
+    out["mask_side"] = save_load_pack_texture(os.path.join(tex_dir, "livery_mask_side.png"), c, "Non-Color")
+
+    return out
+
+
+def generate_all_textures(tex_dir):
+    """Generate every PNG texture via NumPy, save to disk, reload, pack, and log stats."""
+    os.makedirs(tex_dir, exist_ok=True)
+    textures = gen_body_livery_tex(tex_dir)
+
+    jet_blk = (10, 12, 15, 255)
+    lime_yel = (176, 198, 18, 255)
+
+    # 3.1 License Plate: "GT3-R #17" (EU style white plate with blue left bar)
+    w, h = 1024, 256
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    c[..., 0:3] = 0.94
+    c[..., 3] = 1.0
+    border = 10
+    c[:border, :, 0:3] = 0.04
+    c[-border:, :, 0:3] = 0.04
+    c[:, :border, 0:3] = 0.04
+    c[:, -border:, 0:3] = 0.04
+    c[border:-border, border:115, 0] = 0.05
+    c[border:-border, border:115, 1] = 0.18
+    c[border:-border, border:115, 2] = 0.62
+    draw_sdf_text(c, "D", 62, 185, 36, 52, 6, 8.0, (255, 255, 255, 255))
+    yy, xx = np.mgrid[0:h, 0:w]
+    for s in range(12):
+        ang = 2.0 * math.pi * s / 12.0
+        sx = 62 + 24 * math.cos(ang)
+        sy = 78 + 24 * math.sin(ang)
+        star = ((xx - sx) ** 2 + (yy - sy) ** 2) < 12.0
+        c[star, 0:3] = (0.98, 0.85, 0.12)
+    draw_sdf_text(c, "GT3-R #17", 560, 128, 74, 142, 16, 18.0, (10, 12, 15, 255), italic_shear=0.04)
+    textures["plate"] = save_load_pack_texture(os.path.join(tex_dir, "license_plate.png"), c, "sRGB")
+
+    # 3.2 Clean Door Livery (#17 + GRAN TURISMO + DUNLOP + Angled D Arrow)
+    w, h = 1536, 768
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    draw_filled_polygon(c, [(170, 130), (610, 130), (565, 625), (125, 625)], jet_blk)
+    draw_filled_polygon(c, [(188, 265), (565, 265), (538, 525), (160, 525)], lime_yel)
+    draw_sdf_text(c, "GRAN TURISMO", 385, 198, 24, 36, 6, 6.0, (242, 245, 248, 255), italic_shear=0.10)
+    draw_sdf_text(c, "17", 362, 395, 132, 196, 26, 32.0, jet_blk, italic_shear=0.12)
+    draw_sdf_text(c, "DUNLOP", 352, 572, 42, 44, 10, 8.5, lime_yel, italic_shear=0.10)
+    draw_filled_polygon(
+        c,
+        [(690, 96), (1185, 330), (1185, 395), (655, 665), (595, 665), (1065, 362), (650, 96)],
+        jet_blk,
+    )
+    draw_filled_polygon(c, [(720, 198), (1015, 362), (720, 525)], jet_blk)
+    draw_filled_polygon(c, [(752, 242), (945, 362), (752, 482)], lime_yel)
+    draw_sdf_text(c, "D", 825, 362, 92, 118, 10, 22.0, jet_blk, italic_shear=0.08)
+    textures["door_livery"] = save_load_pack_texture(os.path.join(tex_dir, "door_livery.png"), c, "sRGB")
+
+    # 3.3 Windshield Sunstrip ("GRAN TURISMO")
+    w, h = 1536, 256
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    c[..., 0:3] = (0.014, 0.016, 0.020)
+    c[..., 3] = 0.99
+    c[-14:, :, 0:3] = (0.62, 0.72, 0.04)
+    draw_sdf_text(c, "GRAN TURISMO", w * 0.5, h * 0.48, 66, 98, 22, 15.0, (242, 245, 248, 255), italic_shear=0.12)
+    textures["sunstrip"] = save_load_pack_texture(os.path.join(tex_dir, "sunstrip.png"), c, "sRGB")
+
+    # 3.4 Nose & Fender "DUNLOP" Decal (crisp jet-black with flying-D arrow)
+    w, h = 1024, 256
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    draw_filled_polygon(c, [(36, 72), (148, 128), (36, 184)], jet_blk)
+    draw_filled_polygon(c, [(56, 95), (120, 128), (56, 161)], lime_yel)
+    draw_sdf_text(c, "DUNLOP", 568, 128, 108, 138, 20, 28.0, jet_blk, italic_shear=0.14)
+    textures["nose_dunlop"] = save_load_pack_texture(os.path.join(tex_dir, "nose_dunlop.png"), c, "sRGB")
+
+    # 3.5 Lower Front Bumper "GRAN TURISMO" Decal (compact & unclipped)
+    w, h = 1024, 256
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    draw_filled_polygon(c, [(170, 52), (340, 52), (324, 82), (154, 82)], jet_blk)
+    draw_filled_polygon(c, [(360, 52), (512, 52), (496, 82), (344, 82)], jet_blk)
+    draw_sdf_text(c, "GRAN TURISMO", 512, 152, 60, 82, 12, 15.0, jet_blk, italic_shear=0.10)
+    textures["bumper_gt"] = save_load_pack_texture(os.path.join(tex_dir, "bumper_gt.png"), c, "sRGB")
+
+    # 3.6 Tire Sidewall Texture (upright yellow "DUNLOP" arcs on deep matte rubber)
+    w, h = 1024, 1024
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    c[..., 0:3] = (0.018, 0.020, 0.024)
+    c[..., 3] = 1.0
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    rr = np.sqrt((xx - 512.0) ** 2 + (yy - 512.0) ** 2)
+    ring = ((np.abs(rr - 465.0) < 3.0) | (np.abs(rr - 340.0) < 2.5)).astype(np.float32)
+    c[..., 0:3] += ring[..., None] * 0.010
+    draw_sdf_arc_text(
+        c, "DUNLOP", 512.0, 512.0, 406.0, math.pi * 0.5, 1.12, 66.0, 14.5, (238, 224, 24, 255), top_side=True
+    )
+    draw_sdf_arc_text(
+        c, "DUNLOP", 512.0, 512.0, 406.0, -math.pi * 0.5, 1.12, 66.0, 14.5, (238, 224, 24, 255), top_side=False
+    )
+    ang = np.arctan2(512.0 - yy, xx - 512.0)
+    for ang_deg in (0, 180):
+        da = np.abs((ang - math.radians(ang_deg) + math.pi) % (2 * math.pi) - math.pi)
+        dash = (np.abs(rr - 406.0) < 12.0) & (da < math.radians(9))
+        c[dash, 0:3] = (0.93, 0.88, 0.10)
+    textures["tire_sidewall"] = save_load_pack_texture(os.path.join(tex_dir, "tire_sidewall.png"), c, "sRGB")
+
+    # 3.7 Cross-Drilled Brushed-Steel Brake Rotor Texture
+    w, h = 1024, 1024
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    rr = np.sqrt((xx - 512.0) ** 2 + (yy - 512.0) ** 2)
+    grooves = 0.62 + 0.08 * np.sin(rr * 0.75) + 0.04 * np.sin(rr * 2.1 + 0.5)
+    c[..., 0] = grooves * 0.96
+    c[..., 1] = grooves * 0.97
+    c[..., 2] = grooves * 1.00
+    c[..., 3] = 1.0
+    c[rr < 235.0, 0:3] = 0.09
+    for arm in range(18):
+        base_a = 2.0 * math.pi * arm / 18.0
+        for step in range(4):
+            hr = 285.0 + step * 52.0
+            ha = base_a + step * 0.075
+            hx = 512.0 + hr * math.cos(ha)
+            hy = 512.0 + hr * math.sin(ha)
+            hole = ((xx - hx) ** 2 + (yy - hy) ** 2) < (10.5 ** 2)
+            c[hole, 0:3] = 0.02
+    textures["brake_rotor"] = save_load_pack_texture(os.path.join(tex_dir, "brake_rotor.png"), c, "sRGB")
+
+    # 3.8 Glowing MoTeC Digital Telemetry Dash Screen
+    w, h = 512, 256
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    c[..., 0:3] = (0.015, 0.02, 0.03)
+    c[..., 3] = 1.0
+    for i in range(10):
+        lx0 = 56 + i * 40
+        col = (0.12, 0.96, 0.25) if i < 5 else ((0.98, 0.85, 0.10) if i < 8 else (0.98, 0.14, 0.10))
+        c[18:42, lx0:lx0 + 28, 0:3] = col
+    draw_sdf_text(c, "4", 256, 138, 86, 118, 10, 16.0, (240, 248, 255, 255))
+    draw_sdf_text(c, "248", 108, 160, 34, 48, 8, 7.0, (90, 235, 130, 255))
+    draw_sdf_text(c, "1.34", 408, 160, 30, 44, 6, 6.0, (250, 210, 60, 255))
+    textures["dash_screen"] = save_load_pack_texture(os.path.join(tex_dir, "dash_screen.png"), c, "sRGB")
+
+    # 3.9 Subtle Pitch-Black Honeycomb Mesh Texture for Front Radiator Grille
+    w, h = 256, 256
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    gx = np.abs(np.sin(xx * math.pi / 16.0))
+    gy = np.abs(np.sin(yy * math.pi / 16.0))
+    grid_line = ((gx < 0.18) | (gy < 0.18)).astype(np.float32)
+    c = np.zeros((h, w, 4), dtype=np.float32)
+    c[..., 0] = 0.004 + grid_line * 0.022
+    c[..., 1] = 0.005 + grid_line * 0.024
+    c[..., 2] = 0.006 + grid_line * 0.028
+    c[..., 3] = 1.0
+    textures["grille_mesh"] = save_load_pack_texture(os.path.join(tex_dir, "grille_mesh.png"), c, "sRGB")
 
     return textures
 
 
 # =============================================================================
-# 4. PBR CYCLES MATERIALS (DEEP JET CARBON, OLIVE-LIME PAINT, THIN CLEAR GLASS)
+# 4. PBR CYCLES MATERIALS (DEEP JET CARBON #0A0C0F & RICH CHARTREUSE-LIME)
 # =============================================================================
 
 def build_materials(textures):
     mats = {}
 
-    # 4.1 Unified Body Livery Material: Rich Olive-Chartreuse Lime-Yellow + Deep Jet Matte-Carbon (#0D0F12)
-    # Driven by our high-res Object-space top & side PNG masks -> razor-sharp vinyl edges, ZERO subsurf blobs!
+    # 4.1 Unified Body Livery Material:
+    # Rich Chartreuse-Lime linear (0.30, 0.37, 0.003) [Roughness=0.14, Coat=1.0]
+    # <-> Deep Jet Matte-Carbon [0.006, 0.007, 0.009] [Roughness=0.42, Coat=0.08, Specular=0.18]
     m = bpy.data.materials.new("Mat_Body_Livery")
     m.use_nodes = True
     nt = m.node_tree
@@ -705,7 +710,7 @@ def build_materials(textures):
     nt.links.new(geom.outputs["Normal"], sep_n.inputs["Vector"])
     nt.links.new(tc.outputs["Object"], sep_p.inputs["Vector"])
 
-    # Map Object (X, Y) -> Top Mask UV: u = X/2.30 + 0.5, v = Y/4.70 + 0.5
+    # Object (X, Y) -> Top Mask UV
     mp_top = nt.nodes.new("ShaderNodeMapping")
     mp_top.inputs["Location"].default_value = (0.5, 0.5, 0.0)
     mp_top.inputs["Scale"].default_value = (1.0 / 2.30, 1.0 / 4.70, 1.0)
@@ -715,7 +720,6 @@ def build_materials(textures):
     tex_top.extension = "CLIP"
     nt.links.new(mp_top.outputs["Vector"], tex_top.inputs["Vector"])
 
-    # Gate top mask to upward-facing hood/nose/deck surfaces (N.z > 0.35)
     nz_gate = nt.nodes.new("ShaderNodeMath")
     nz_gate.operation = "GREATER_THAN"
     nz_gate.inputs[1].default_value = 0.32
@@ -725,7 +729,7 @@ def build_materials(textures):
     nt.links.new(tex_top.outputs["Color"], top_gated.inputs[0])
     nt.links.new(nz_gate.outputs["Value"], top_gated.inputs[1])
 
-    # Map Object (Y, Z) -> Side Mask UV: u = Y/4.70 + 0.5, v = Z/1.40
+    # Object (Y, Z) -> Side Mask UV
     comb_side = nt.nodes.new("ShaderNodeCombineXYZ")
     math_uy = nt.nodes.new("ShaderNodeMath")
     math_uy.operation = "MULTIPLY_ADD"
@@ -743,7 +747,6 @@ def build_materials(textures):
     tex_side.extension = "CLIP"
     nt.links.new(comb_side.outputs["Vector"], tex_side.inputs["Vector"])
 
-    # Combine carbon_mask = max(top_gated, side_mask)
     carbon_mask = nt.nodes.new("ShaderNodeMath")
     carbon_mask.operation = "MAXIMUM"
     carbon_mask.use_clamp = True
@@ -760,39 +763,46 @@ def build_materials(textures):
     tex_cw.projection_blend = 0.2
     nt.links.new(mp_cw.outputs["Vector"], tex_cw.inputs["Vector"])
 
-    # Rich olive-chartreuse lime-yellow [0.62, 0.70, 0.022] <-> Deep jet carbon [0.015, 0.017, 0.020]
+    # Deepened metallic chartreuse-lime (0.30, 0.37, 0.003) <-> Deep jet matte-carbon (0.006, 0.007, 0.009)
     mix_col = nt.nodes.new("ShaderNodeMix")
     mix_col.data_type = "RGBA"
-    mix_col.inputs["A"].default_value = (0.62, 0.70, 0.022, 1.0)
-    mix_col.inputs["B"].default_value = (0.015, 0.017, 0.020, 1.0)
+    mix_col.inputs["A"].default_value = (0.30, 0.37, 0.003, 1.0)
+    mix_col.inputs["B"].default_value = (0.006, 0.007, 0.009, 1.0)
     nt.links.new(carbon_mask.outputs["Value"], mix_col.inputs["Factor"])
     nt.links.new(mix_col.outputs["Result"], bsdf.inputs["Base Color"])
 
-    # Roughness: 0.14 (yellow clearcoat) <-> 0.36 (matte carbon)
+    # Roughness: 0.14 (gloss lime) <-> 0.42 (deep jet matte carbon)
     map_r = nt.nodes.new("ShaderNodeMapRange")
     map_r.inputs["To Min"].default_value = 0.14
-    map_r.inputs["To Max"].default_value = 0.36
+    map_r.inputs["To Max"].default_value = 0.42
     nt.links.new(carbon_mask.outputs["Value"], map_r.inputs["Value"])
     nt.links.new(map_r.outputs["Result"], bsdf.inputs["Roughness"])
 
-    # Coat Weight: 1.0 (yellow) <-> 0.14 (matte carbon)
+    # Coat Weight: 1.0 (lime) <-> 0.08 (matte carbon)
     map_c = nt.nodes.new("ShaderNodeMapRange")
     map_c.inputs["To Min"].default_value = 1.0
-    map_c.inputs["To Max"].default_value = 0.14
+    map_c.inputs["To Max"].default_value = 0.08
     nt.links.new(carbon_mask.outputs["Value"], map_c.inputs["Value"])
     nt.links.new(map_c.outputs["Result"], bsdf.inputs["Coat Weight"])
 
-    # Metallic: 0.52 (metallic lime-yellow flake) <-> 0.05 (carbon)
+    # Metallic: 0.50 (lime metallic flake) <-> 0.06 (carbon)
     map_m = nt.nodes.new("ShaderNodeMapRange")
-    map_m.inputs["To Min"].default_value = 0.52
-    map_m.inputs["To Max"].default_value = 0.05
+    map_m.inputs["To Min"].default_value = 0.50
+    map_m.inputs["To Max"].default_value = 0.06
     nt.links.new(carbon_mask.outputs["Value"], map_m.inputs["Value"])
     nt.links.new(map_m.outputs["Result"], bsdf.inputs["Metallic"])
 
-    # Subtle carbon weave bump ONLY where carbon_mask > 0
+    # Specular IOR Level: 0.50 (lime) <-> 0.18 (keeps carbon deep jet-black under bright studio lights!)
+    map_s = nt.nodes.new("ShaderNodeMapRange")
+    map_s.inputs["To Min"].default_value = 0.50
+    map_s.inputs["To Max"].default_value = 0.18
+    nt.links.new(carbon_mask.outputs["Value"], map_s.inputs["Value"])
+    if "Specular IOR Level" in bsdf.inputs:
+        nt.links.new(map_s.outputs["Result"], bsdf.inputs["Specular IOR Level"])
+
     bump_str = nt.nodes.new("ShaderNodeMath")
     bump_str.operation = "MULTIPLY"
-    bump_str.inputs[1].default_value = 0.06
+    bump_str.inputs[1].default_value = 0.055
     nt.links.new(carbon_mask.outputs["Value"], bump_str.inputs[0])
     bump = nt.nodes.new("ShaderNodeBump")
     bump.inputs["Distance"].default_value = 0.0015
@@ -801,23 +811,22 @@ def build_materials(textures):
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
     set_bsdf_input(bsdf, "Coat Roughness", 0.04)
-    set_bsdf_input(bsdf, "Specular IOR Level", 0.48)
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     mats["body_livery"] = m
 
-    # 4.2 Standalone Metallic Olive-Chartreuse Lime-Yellow (Wing top, mirrors, accent stripe)
+    # 4.2 Standalone Rich Chartreuse-Lime Paint (Wing top, mirrors, accent stripe)
     m = bpy.data.materials.new("Paint_LimeYellow")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.62, 0.70, 0.022, 1.0))
-    set_bsdf_input(bsdf, "Metallic", 0.52)
+    set_bsdf_input(bsdf, "Base Color", (0.30, 0.37, 0.003, 1.0))
+    set_bsdf_input(bsdf, "Metallic", 0.50)
     set_bsdf_input(bsdf, "Roughness", 0.14)
     set_bsdf_input(bsdf, "Coat Weight", 1.0)
     set_bsdf_input(bsdf, "Coat Roughness", 0.035)
-    set_bsdf_input(bsdf, "Specular IOR Level", 0.52)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.50)
     mats["paint_yellow"] = m
 
-    # 4.3 Deep Jet Satin Matte-Carbon (#0D0F12)
+    # 4.3 Deep Jet Matte-Carbon (#0A0C0F) — TRUE deep jet black, never medium slate grey!
     m = bpy.data.materials.new("Mat_Matte_Carbon")
     m.use_nodes = True
     nt = m.node_tree
@@ -826,60 +835,80 @@ def build_materials(textures):
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (32.0, 32.0, 32.0)
+    mp.inputs["Scale"].default_value = (34.0, 34.0, 34.0)
     tex_cw = nt.nodes.new("ShaderNodeTexImage")
     tex_cw.image = textures["carbon_twill"]
     tex_cw.projection = "BOX"
     tex_cw.projection_blend = 0.2
     bump = nt.nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.07
+    bump.inputs["Strength"].default_value = 0.06
     bump.inputs["Distance"].default_value = 0.0015
     nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
     nt.links.new(mp.outputs["Vector"], tex_cw.inputs["Vector"])
     nt.links.new(tex_cw.outputs["Color"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-    set_bsdf_input(bsdf, "Base Color", (0.015, 0.017, 0.020, 1.0))
-    set_bsdf_input(bsdf, "Metallic", 0.05)
-    set_bsdf_input(bsdf, "Roughness", 0.36)
-    set_bsdf_input(bsdf, "Coat Weight", 0.14)
-    set_bsdf_input(bsdf, "Coat Roughness", 0.22)
-    set_bsdf_input(bsdf, "Specular IOR Level", 0.32)
+    set_bsdf_input(bsdf, "Base Color", (0.005, 0.006, 0.008, 1.0))
+    set_bsdf_input(bsdf, "Metallic", 0.06)
+    set_bsdf_input(bsdf, "Roughness", 0.44)
+    set_bsdf_input(bsdf, "Coat Weight", 0.08)
+    set_bsdf_input(bsdf, "Coat Roughness", 0.25)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.18)
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     mats["carbon_matte"] = m
 
-    # 4.4 Pitch-Black Gloss Headlight Bucket / Trim (#050608)
+    # 4.4 Deep Gloss Pitch-Black Headlight Bowl & Trim (#040507)
     m = bpy.data.materials.new("Trim_PitchBlackGloss")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.005, 0.006, 0.008, 1.0))
-    set_bsdf_input(bsdf, "Metallic", 0.10)
+    set_bsdf_input(bsdf, "Base Color", (0.003, 0.004, 0.005, 1.0))
+    set_bsdf_input(bsdf, "Metallic", 0.08)
     set_bsdf_input(bsdf, "Roughness", 0.14)
-    set_bsdf_input(bsdf, "Coat Weight", 0.75)
+    set_bsdf_input(bsdf, "Coat Weight", 0.65)
     set_bsdf_input(bsdf, "Coat Roughness", 0.05)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.28)
     mats["gloss_black"] = m
 
-    # 4.5 Pitch-Black Matte Radiator Mouth / Inner Cabin Tub (#060709)
+    # 4.5 Pitch-Black Matte Inner Cabin Tub & Radiator Recess (#050608)
     m = bpy.data.materials.new("Interior_PitchBlackMatte")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.006, 0.007, 0.009, 1.0))
+    set_bsdf_input(bsdf, "Base Color", (0.004, 0.005, 0.006, 1.0))
     set_bsdf_input(bsdf, "Metallic", 0.02)
-    set_bsdf_input(bsdf, "Roughness", 0.80)
-    set_bsdf_input(bsdf, "Specular IOR Level", 0.18)
+    set_bsdf_input(bsdf, "Roughness", 0.84)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.12)
     mats["interior_dark"] = m
 
-    # 4.6 Satin-Black Forged Wheel Rim
+    # 4.6 Pitch-Black Front Grille Honeycomb Mesh
+    m = bpy.data.materials.new("Grille_PitchBlackMesh")
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (14.0, 14.0, 14.0)
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = textures["grille_mesh"]
+    tex.projection = "BOX"
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    set_bsdf_input(bsdf, "Metallic", 0.12)
+    set_bsdf_input(bsdf, "Roughness", 0.55)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.16)
+    mats["grille_mesh"] = m
+
+    # 4.7 Satin-Black Forged Wheel Rim
     m = bpy.data.materials.new("Wheel_SatinBlack")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.014, 0.016, 0.020, 1.0))
+    set_bsdf_input(bsdf, "Base Color", (0.008, 0.010, 0.012, 1.0))
     set_bsdf_input(bsdf, "Metallic", 0.82)
     set_bsdf_input(bsdf, "Roughness", 0.25)
-    set_bsdf_input(bsdf, "Coat Weight", 0.28)
+    set_bsdf_input(bsdf, "Coat Weight", 0.24)
     set_bsdf_input(bsdf, "Coat Roughness", 0.16)
     mats["wheel_black"] = m
 
-    # 4.7 Red Anodized Caliper / Center-Lock & Red Harness Fabric
+    # 4.8 Red Anodized Caliper / Center-Lock & Red Harness Fabric
     m = bpy.data.materials.new("Accent_RaceRed")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
@@ -898,13 +927,14 @@ def build_materials(textures):
     set_bsdf_input(bsdf, "Roughness", 0.85)
     mats["harness_red"] = m
 
-    # 4.8 Tire Tread & Upright DUNLOP Sidewall
+    # 4.9 Tire Tread & Upright DUNLOP Sidewall
     m = bpy.data.materials.new("Tire_Rubber")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.014, 0.015, 0.018, 1.0))
+    set_bsdf_input(bsdf, "Base Color", (0.008, 0.009, 0.011, 1.0))
     set_bsdf_input(bsdf, "Metallic", 0.0)
-    set_bsdf_input(bsdf, "Roughness", 0.72)
+    set_bsdf_input(bsdf, "Roughness", 0.74)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.18)
     mats["tire_rubber"] = m
 
     m = bpy.data.materials.new("Tire_Sidewall_Dunlop")
@@ -915,10 +945,11 @@ def build_materials(textures):
     tex.image = textures["tire_sidewall"]
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     set_bsdf_input(bsdf, "Metallic", 0.0)
-    set_bsdf_input(bsdf, "Roughness", 0.62)
+    set_bsdf_input(bsdf, "Roughness", 0.64)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.18)
     mats["tire_sidewall"] = m
 
-    # 4.9 Cross-Drilled Brushed-Steel Brake Rotor
+    # 4.10 Cross-Drilled Brushed-Steel Brake Rotor
     m = bpy.data.materials.new("Brake_Rotor_Steel")
     m.use_nodes = True
     nt = m.node_tree
@@ -930,9 +961,8 @@ def build_materials(textures):
     set_bsdf_input(bsdf, "Roughness", 0.24)
     mats["brake_rotor"] = m
 
-    # 4.10 Thin-Glass Physical Fresnel + Transparent + Is Shadow Ray Bypass
-    # Eliminates single-sided total internal reflection (zero frosted white blobs!)
-    def make_thin_glass(name, trans_color, ior=1.44, gloss_rough=0.015, max_refl=0.35):
+    # 4.11 Thin-Glass Physical Fresnel + Transparent + Light Path -> Is Shadow Ray Bypass
+    def make_thin_glass(name, trans_color, ior=1.44, gloss_rough=0.012, max_refl=0.28):
         mg = bpy.data.materials.new(name)
         mg.use_nodes = True
         nt = mg.node_tree
@@ -958,7 +988,6 @@ def build_materials(textures):
         nt.links.new(transp.outputs["BSDF"], mix_vis.inputs[1])
         nt.links.new(glossy.outputs["BSDF"], mix_vis.inputs[2])
 
-        # Light Path -> Is Shadow Ray -> pure Transparent BSDF
         lp = nt.nodes.new("ShaderNodeLightPath")
         shadow_transp = nt.nodes.new("ShaderNodeBsdfTransparent")
         shadow_transp.inputs["Color"].default_value = (0.98, 0.99, 1.0, 1.0)
@@ -969,28 +998,28 @@ def build_materials(textures):
         nt.links.new(mix_sh.outputs["Shader"], out.inputs["Surface"])
         return mg
 
-    mats["glass_cabin"] = make_thin_glass("Glass_Cabin", (0.58, 0.62, 0.66, 1.0), ior=1.48, gloss_rough=0.015, max_refl=0.38)
-    mats["glass_headlight"] = make_thin_glass("Glass_HeadlightCover", (0.95, 0.97, 1.0, 1.0), ior=1.44, gloss_rough=0.010, max_refl=0.30)
-    mats["glass_taillight"] = make_thin_glass("Glass_TaillightCover", (0.45, 0.05, 0.06, 1.0), ior=1.46, gloss_rough=0.015, max_refl=0.30)
+    mats["glass_cabin"] = make_thin_glass("Glass_Cabin", (0.52, 0.56, 0.60, 1.0), ior=1.48, gloss_rough=0.015, max_refl=0.35)
+    mats["glass_headlight"] = make_thin_glass("Glass_HeadlightCover", (0.96, 0.98, 1.0, 1.0), ior=1.44, gloss_rough=0.010, max_refl=0.22)
+    mats["glass_taillight"] = make_thin_glass("Glass_TaillightCover", (0.45, 0.04, 0.05, 1.0), ior=1.46, gloss_rough=0.015, max_refl=0.28)
 
-    # 4.11 Emissive LED Matrix Optics (Emission = 28.0) & Crimson Taillight Bar
+    # 4.12 Emissive LED Matrix Optics (Emission Strength = 32.0) & Crimson Taillight Bar
     m = bpy.data.materials.new("LED_HeadlightDRL")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.96, 0.98, 1.0, 1.0))
-    set_bsdf_input(bsdf, "Emission Color", (0.92, 0.97, 1.0, 1.0))
-    set_bsdf_input(bsdf, "Emission Strength", 28.0)
+    set_bsdf_input(bsdf, "Base Color", (0.98, 0.99, 1.0, 1.0))
+    set_bsdf_input(bsdf, "Emission Color", (0.94, 0.98, 1.0, 1.0))
+    set_bsdf_input(bsdf, "Emission Strength", 32.0)
     mats["led_white"] = m
 
     m = bpy.data.materials.new("LED_TaillightRed")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", (0.92, 0.03, 0.03, 1.0))
+    set_bsdf_input(bsdf, "Base Color", (0.94, 0.03, 0.03, 1.0))
     set_bsdf_input(bsdf, "Emission Color", (1.0, 0.035, 0.025, 1.0))
-    set_bsdf_input(bsdf, "Emission Strength", 18.0)
+    set_bsdf_input(bsdf, "Emission Strength", 22.0)
     mats["led_red"] = m
 
-    # 4.12 Chrome / Burnt-Titanium Exhaust (KEEP b1 WIN!)
+    # 4.13 Chrome / Burnt-Titanium Exhaust (KEEP b2 WIN!)
     m = bpy.data.materials.new("Metal_Chrome")
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
@@ -1006,7 +1035,6 @@ def build_materials(textures):
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     cr = nt.nodes.new("ShaderNodeValToRGB")
-    # Blender 5.0.1 guardrail: set elements[0]/[1] before .new()
     cr.color_ramp.elements[0].position = 0.0
     cr.color_ramp.elements[0].color = hex_to_linear_rgba("#3458B8")
     cr.color_ramp.elements[1].position = 1.0
@@ -1020,8 +1048,8 @@ def build_materials(textures):
     set_bsdf_input(bsdf, "Roughness", 0.22)
     mats["titanium"] = m
 
-    # 4.13 Crisp Decal Materials
-    def make_decal_mat(name, image, alpha_blend=True, roughness=0.22, metallic=0.06, coat=0.35, emissive=0.0):
+    # 4.14 Crisp Decal Materials
+    def make_decal_mat(name, image, alpha_blend=True, roughness=0.28, metallic=0.05, coat=0.14, spec=0.22, emissive=0.0):
         md = bpy.data.materials.new(name)
         md.use_nodes = True
         nt = md.node_tree
@@ -1036,16 +1064,17 @@ def build_materials(textures):
         set_bsdf_input(bsdf, "Metallic", metallic)
         set_bsdf_input(bsdf, "Coat Weight", coat if emissive == 0.0 else 0.05)
         set_bsdf_input(bsdf, "Coat Roughness", 0.08)
+        set_bsdf_input(bsdf, "Specular IOR Level", spec)
         if emissive > 0.0:
             nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
             set_bsdf_input(bsdf, "Emission Strength", emissive)
         return md
 
-    mats["decal_plate"] = make_decal_mat("Decal_LicensePlate", textures["plate"], alpha_blend=False, roughness=0.24, coat=0.25)
-    mats["decal_door"] = make_decal_mat("Decal_Door17", textures["door_livery"], alpha_blend=True, roughness=0.28, coat=0.20)
-    mats["decal_sunstrip"] = make_decal_mat("Decal_Sunstrip", textures["sunstrip"], alpha_blend=True, roughness=0.20, coat=0.30)
-    mats["decal_nose_dunlop"] = make_decal_mat("Decal_NoseDunlop", textures["nose_dunlop"], alpha_blend=True, roughness=0.26, coat=0.20)
-    mats["decal_bumper_gt"] = make_decal_mat("Decal_BumperGT", textures["bumper_gt"], alpha_blend=True, roughness=0.26, coat=0.20)
+    mats["decal_plate"] = make_decal_mat("Decal_LicensePlate", textures["plate"], alpha_blend=False, roughness=0.24, coat=0.20, spec=0.30)
+    mats["decal_door"] = make_decal_mat("Decal_Door17", textures["door_livery"], alpha_blend=True, roughness=0.32, coat=0.12, spec=0.20)
+    mats["decal_sunstrip"] = make_decal_mat("Decal_Sunstrip", textures["sunstrip"], alpha_blend=True, roughness=0.22, coat=0.25, spec=0.24)
+    mats["decal_nose_dunlop"] = make_decal_mat("Decal_NoseDunlop", textures["nose_dunlop"], alpha_blend=True, roughness=0.32, coat=0.12, spec=0.20)
+    mats["decal_bumper_gt"] = make_decal_mat("Decal_BumperGT", textures["bumper_gt"], alpha_blend=True, roughness=0.32, coat=0.12, spec=0.20)
     mats["dash_screen"] = make_decal_mat("Dash_TelemetryScreen", textures["dash_screen"], alpha_blend=False, roughness=0.10, emissive=6.5)
 
     return mats
@@ -1112,7 +1141,6 @@ def build_uv_grid_object(name, eval_point_fn, u_steps, v_steps, mat, parent, col
 
 
 def project_decal_onto_body(name, eval_ray_fn, u_steps, v_steps, eval_body, offset_m, mat, parent, collection):
-    """Project a clean UV decal grid onto the evaluated body mesh via ray_cast + surface normal offset."""
     def eval_pt(u, v):
         orig, direction, fallback = eval_ray_fn(u, v)
         hit, loc, norm, _ = eval_body.ray_cast(orig, direction)
@@ -1136,7 +1164,6 @@ REAR_TIRE_R = 0.350
 FRONT_TRACK_X = 0.855
 REAR_TRACK_X = 0.875
 
-# Sorted ascending in Y (rear -> front) for Catmull-Rom interpolation
 KNOTS_Z_CENTERLINE = [
     (-2.22, 0.785), (-2.05, 0.850), (-1.70, 0.895), (-1.50, 0.840),
     (0.84, 0.780), (1.15, 0.745), (1.48, 0.675), (1.78, 0.575),
@@ -1166,14 +1193,16 @@ KNOTS_HW_SILL = [
     (0.55, 0.880), (1.34, 0.905), (1.85, 0.880), (2.12, 0.810), (2.23, 0.680),
 ]
 
+# Smooth unbroken curved Porsche 911 teardrop roofline (rounded A-pillar -> roof corner!)
 KNOTS_Z_ROOF = [
-    (-1.72, 0.885), (-1.40, 0.970), (-1.02, 1.090), (-0.62, 1.205),
-    (-0.22, 1.270), (0.04, 1.272), (0.22, 1.242), (0.54, 1.040), (0.86, 0.795),
+    (-1.72, 0.885), (-1.40, 0.968), (-1.04, 1.084), (-0.66, 1.196),
+    (-0.32, 1.258), (-0.04, 1.275), (0.14, 1.260), (0.28, 1.214),
+    (0.46, 1.102), (0.66, 0.955), (0.86, 0.795),
 ]
 
 KNOTS_HW_ROOF = [
-    (-1.72, 0.600), (-1.35, 0.560), (-0.85, 0.535), (-0.30, 0.550),
-    (0.22, 0.565), (0.55, 0.640), (0.86, 0.715),
+    (-1.72, 0.600), (-1.35, 0.560), (-0.85, 0.535), (-0.30, 0.548),
+    (0.14, 0.562), (0.36, 0.595), (0.60, 0.652), (0.86, 0.715),
 ]
 
 
@@ -1219,25 +1248,23 @@ def wheel_arch_z(y):
 
 
 # =============================================================================
-# 7. MAIN BODY SPLINE LOFT (X-MIRROR + SUBSURF(2,2) + OPEN HEADLIGHT CAVITIES)
+# 7. MAIN BODY SPLINE LOFT (DEEP OPEN HEADLIGHT CAVITIES + DEEP RADIATOR MOUTH)
 # =============================================================================
 
 def build_main_body_shell(mats, parent, collection):
-    """Build GT3_Body_Main via C1 Catmull-Rom spline loft (36 longitudinal stations x
-    18 cross-section points) on +X half with X Mirror (use_clip=True, bisect) + Subsurf(2,2).
-    Taut curved nose (ZERO duckbill!), true deep U-shaped hood air extractor,
-    recessed open teardrop headlight cavities, and recessed D-shaped rear brake scoop.
+    """Build GT3_Body_Main via C1 Catmull-Rom spline loft (36 stations x 18 cross-section
+    points) with X Mirror (use_clip=True, bisect) + Subsurf(2,2).
+    Headlight cavities are deeply depressed (-0.115 m) so the 6-layer LED Matrix units
+    sit 100% unobstructed inside open pitch-black pockets!
     """
     bm = bmesh.new()
 
-    # 36 longitudinal stations from front nose tip (+2.23) to rear tail (-2.22)
     y_stations = [
         2.23, 2.21, 2.17, 2.10, 2.02, 1.93, 1.84, 1.75, 1.66, 1.57,
         1.48, 1.38, 1.28, 1.18, 1.07, 0.96, 0.85, 0.72, 0.54, 0.32,
         0.08, -0.16, -0.38, -0.56, -0.68, -0.80, -0.94, -1.08, -1.22,
         -1.36, -1.52, -1.68, -1.84, -2.00, -2.13, -2.22,
     ]
-    # 18 cross-section points from X=0 centerline top -> fender peak -> haunch -> rocker -> underbody lip
     u_vals = [
         0.00, 0.06, 0.13, 0.21, 0.29, 0.37, 0.45, 0.52, 0.59,
         0.66, 0.73, 0.80, 0.86, 0.91, 0.95, 0.98, 1.00, 1.04,
@@ -1247,12 +1274,10 @@ def build_main_body_shell(mats, parent, collection):
     for y in y_stations:
         zc = z_centerline(y)
         zf = z_fender_peak(y)
-        zb = z_beltline(y)
         hw_h = hw_haunch(y)
         hw_s = hw_sill(y)
         z_low = wheel_arch_z(y)
 
-        # Taut curved front lower chin curving smoothly back to Z=0.095 (NO duckbill!)
         if y > 1.78:
             z_low = max(z_low, 0.095 + 0.015 * smoothstep(1.78, 2.23, y))
         elif y < -1.78:
@@ -1261,27 +1286,22 @@ def build_main_body_shell(mats, parent, collection):
         row = []
         for idx_u, u in enumerate(u_vals):
             if u <= 0.45:
-                # Top deck: centerline -> hood valley -> iconic Porsche frog-eye fender peak
                 t = u / 0.45
                 x = 0.0 if idx_u == 0 else hw_h * (0.82 * t)
-                # Blend smoothly from centerline up to high fender peak
                 s_peak = math.sin(t * math.pi * 0.5)
                 z = zc * (1.0 - s_peak) + zf * s_peak
 
-                # True deep sculpted U-shaped hood air extractor (-0.105 m cosine blend)
-                if 0.82 <= y <= 1.56 and x < 0.36:
-                    uy = 0.5 * (1.0 - math.cos(2.0 * math.pi * smoothstep(0.82, 1.56, y)))
-                    ux = 1.0 - smoothstep(0.22, 0.35, x)
+                # Deep smooth U-shaped hood air extractor (-0.105 m cosine blend)
+                if 0.86 <= y <= 1.52 and x < 0.34:
+                    uy = 0.5 * (1.0 - math.cos(2.0 * math.pi * smoothstep(0.86, 1.52, y)))
+                    ux = 1.0 - smoothstep(0.20, 0.33, x)
                     z -= 0.105 * uy * ux
 
-                # Open cabin floor depression under greenhouse
                 if -1.52 < y < 0.80 and x < hw_h * 0.70:
                     z = min(z, 0.76)
 
             elif u <= 1.00:
-                # Side body: fender shoulder -> convex door / wide haunch -> rocker / wheel arch
                 t = (u - 0.45) / 0.55
-                # Smooth compound-curved convex side tumblehome
                 x_top = hw_h * 0.82
                 x_mid = hw_h
                 x_bot = hw_s
@@ -1293,58 +1313,53 @@ def build_main_body_shell(mats, parent, collection):
                     x = x_mid + (x_bot - x_mid) * (tt ** 1.45)
                 z = zf * (1.0 - t) + z_low * t
 
-                # Deeply recessed, flush-integrated D-shaped rear brake scoop (inward recess!)
+                # Recessed D-shaped rear brake scoop
                 if -0.84 <= y <= -0.56 and 0.42 <= z <= 0.73:
                     sy = math.sin(smoothstep(-0.84, -0.56, y) * math.pi)
                     sz = math.sin(smoothstep(0.42, 0.73, z) * math.pi)
                     x -= 0.088 * sy * sz
             else:
-                # Underbody return lip tucked cleanly inward
                 x = max(0.0, hw_s - 0.09)
                 z = z_low
 
-            y_pt = y
-            z_pt = z
-            x_pt = x
+            y_pt, z_pt, x_pt = y, z, x
 
-            # Taut front bumper lower tuck (curves smoothly back into flush splitter, ZERO duckbill!)
-            if y > 2.02 and z < 0.36:
+            # Taut front bumper tuck + WIDE, DEEP open pitch-black front radiator grille cavity
+            if y > 2.00 and z < 0.36:
                 t_low = smoothstep(0.36, 0.095, z)
-                y_pt -= 0.065 * t_low * smoothstep(2.02, 2.23, y)
-                # Deep recessed pitch-black front radiator mouth opening (|x| <= 0.66, z in [0.10, 0.34])
-                if x < 0.68 and z < 0.34:
-                    mouth_x = 1.0 - smoothstep(0.56, 0.68, x)
+                y_pt -= 0.060 * t_low * smoothstep(2.00, 2.23, y)
+                if x < 0.75 and z < 0.34:
+                    mouth_x = 1.0 - smoothstep(0.64, 0.75, x)
                     mouth_z = math.sin(smoothstep(0.095, 0.34, z) * math.pi)
-                    y_pt -= 0.135 * mouth_x * mouth_z
+                    y_pt -= 0.165 * mouth_x * mouth_z
 
-            # Open/depress teardrop-oval headlight cavity (-0.088 m) BEFORE mounting 6-layer LED unit!
-            if 1.46 <= y <= 1.88 and x >= 0.48 and z > 0.46:
-                du = (x - 0.675) / 0.138
-                dv = (y - 1.655) / 0.180
+            # DEEP open teardrop-oval headlight cavity depression (-0.115 m Z, -0.055 m Y)
+            # Guarantees ZERO yellow/grey fender skin ever covers the 6-layer LED Matrix unit!
+            if 1.44 <= y <= 1.88 and x >= 0.46 and z > 0.44:
+                du = (x - 0.675) / 0.148
+                dv = (y - 1.655) / 0.188
                 dist2 = du * du + dv * dv
                 if dist2 < 1.0:
-                    dep = (1.0 - dist2) ** 0.65
-                    z_pt -= 0.088 * dep
-                    y_pt -= 0.042 * dep
+                    dep = (1.0 - dist2) ** 0.55
+                    z_pt -= 0.115 * dep
+                    y_pt -= 0.055 * dep
 
-            # Recessed horizontal rear taillight fascia channel (y < -2.12, z in [0.62, 0.74])
-            if y < -2.12 and 0.61 <= z <= 0.75 and x < 0.80:
+            # Recessed horizontal rear taillight fascia channel
+            if y < -2.11 and 0.61 <= z <= 0.75 and x < 0.80:
                 rz = math.sin(smoothstep(0.61, 0.75, z) * math.pi)
                 rx = 1.0 - smoothstep(0.72, 0.80, x)
-                y_pt += 0.045 * rz * rx
+                y_pt += 0.048 * rz * rx
 
             row.append(bm.verts.new((x_pt, y_pt, z_pt)))
         rings.append(row)
 
-    # Connect longitudinal stations cleanly (zero duplicate overlapping faces)
     n_r = len(rings)
     n_c = len(rings[0])
     for r in range(n_r - 1):
         for c in range(n_c - 1):
             bm.faces.new((rings[r][c], rings[r + 1][c], rings[r + 1][c + 1], rings[r][c + 1]))
 
-    # Cap front nose center & rear tail center cleanly along X=0
-    f_center = bm.verts.new((0.0, 2.08, 0.22))
+    f_center = bm.verts.new((0.0, 2.04, 0.22))
     for c in range(n_c - 1):
         bm.faces.new((rings[0][c + 1], f_center, rings[0][c]))
 
@@ -1361,7 +1376,6 @@ def build_main_body_shell(mats, parent, collection):
         collection=collection,
     )
 
-    # X Mirror (use_clip=True, use_bisect_axis=(True, False, False)) + Subsurf(2, 2)
     mir = body_obj.modifiers.new("Mirror_X", type="MIRROR")
     mir.use_axis = (True, False, False)
     mir.use_clip = True
@@ -1376,15 +1390,15 @@ def build_main_body_shell(mats, parent, collection):
 
 
 # =============================================================================
-# 8. TEARDROP GREENHOUSE, 6-LAYER LED MATRIX HEADLIGHTS & REAR TAILLIGHT
+# 8. SMOOTH TEARDROP GREENHOUSE, UNOBSTRUCTED 6-LAYER LED HEADLIGHTS & TAILLIGHT
 # =============================================================================
 
 def build_greenhouse_and_glass(mats, parent, collection):
     objs = []
 
-    # 1) Matte-Carbon Teardrop Roof Panel + Rear Fastback Glass
+    # 1) Matte-Carbon Teardrop Roof Panel + Rear Fastback Glass (smooth arch from y=+0.28!)
     bm = bmesh.new()
-    y_roof = np.linspace(0.22, -1.68, 14)
+    y_roof = np.linspace(0.28, -1.68, 18)
     rings = []
     for y in y_roof:
         rw = hw_roof(y)
@@ -1418,9 +1432,9 @@ def build_greenhouse_and_glass(mats, parent, collection):
     sub.render_levels = 2
     objs.append(roof_obj)
 
-    # 2) Curved Windshield Thin-Glass
+    # 2) Curved Windshield Thin-Glass (blends smoothly into rounded roof header at y=+0.28)
     bm = bmesh.new()
-    y_ws = np.linspace(0.86, 0.22, 10)
+    y_ws = np.linspace(0.86, 0.28, 12)
     ws_rings = []
     for y in y_ws:
         rw = hw_roof(y)
@@ -1428,7 +1442,7 @@ def build_greenhouse_and_glass(mats, parent, collection):
         row = []
         for s in np.linspace(-1.0, 1.0, 13):
             x = s * rw
-            y_wrap = y - 0.052 * (s * s)
+            y_wrap = y - 0.048 * (s * s)
             z_wrap = rz + 0.015 * (1.0 - s * s)
             row.append(bm.verts.new((x, y_wrap, z_wrap)))
         ws_rings.append(row)
@@ -1439,21 +1453,21 @@ def build_greenhouse_and_glass(mats, parent, collection):
 
     # 3) Upright "GRAN TURISMO" Windshield Sunstrip
     def sunstrip_pt(u, v):
-        s = 1.0 - 2.0 * u  # screen-left (+X) to screen-right (-X)
-        y = 0.36 - v * 0.14
+        s = 1.0 - 2.0 * u
+        y = 0.42 - v * 0.14
         rw = hw_roof(y) * 0.965
         rz = z_roof(y)
         x = s * rw
-        y_wrap = y - 0.052 * (s * s) + 0.004
+        y_wrap = y - 0.048 * (s * s) + 0.004
         z_wrap = rz + 0.015 * (1.0 - s * s) + 0.004
         return Vector((x, y_wrap, z_wrap))
 
     objs.append(build_uv_grid_object("Decal_Sunstrip", sunstrip_pt, 16, 4, mats["decal_sunstrip"], parent, collection))
 
-    # 4) Smooth Side Windows, Rounded Teardrop Quarter-Glass & A/B/C Pillars
+    # 4) Smooth Side Windows, Rounded Teardrop Quarter-Glass & Smooth Unbroken Arch Pillars
     for side, tag in [(-1.0, "L"), (1.0, "R")]:
         bm = bmesh.new()
-        y_sw = np.linspace(0.76, -1.28, 18)
+        y_sw = np.linspace(0.76, -1.28, 22)
         sw_rings = []
         for y in y_sw:
             rw = hw_roof(y)
@@ -1475,10 +1489,11 @@ def build_greenhouse_and_glass(mats, parent, collection):
 
         bm_p = bmesh.new()
         arch_pts = []
-        for y in np.linspace(0.84, -1.36, 20):
+        for y in np.linspace(0.84, -1.36, 28):
             rw = hw_roof(y) + 0.012
             rz = z_roof(y) - 0.008
-            arch_pts.append((side * rw, y - 0.028 * (1.0 if y > 0.3 else 0.0), rz))
+            wrap_y = y - 0.026 * smoothstep(0.20, 0.84, y)
+            arch_pts.append((side * rw, wrap_y, rz))
         add_tube_path(bm_p, arch_pts, radius=0.026, segments=10)
 
         c_pts = [
@@ -1500,76 +1515,98 @@ def build_greenhouse_and_glass(mats, parent, collection):
             segments=8,
         )
         if side < 0:
-            add_tube_path(bm_p, [(0.02, 0.83, 0.81), (-0.18, 0.63, 0.95), (-0.36, 0.43, 1.08)], radius=0.008, segments=6)
+            add_tube_path(bm_p, [(0.02, 0.83, 0.81), (-0.18, 0.63, 0.95), (-0.36, 0.43, 1.07)], radius=0.008, segments=6)
 
         objs.append(create_mesh_object(f"Trim_Pillars_{tag}", bm_p, mat=mats["gloss_black"], parent=parent, smooth=True, collection=collection))
 
     return objs
 
 
-def build_photoreal_headlights_and_taillight(mats, parent, collection):
-    """Build 6-layer photoreal 3D LED Matrix headlight units seated inside the
-    opened pitch-black fender cavities, plus curved recessed rear LED taillight bar.
+def build_photoreal_headlights_and_taillight(mats, eval_body, parent, collection):
+    """Build 6-layer photoreal 3D LED Matrix headlight units calibrated to the EXACT
+    fender rim height via ray_cast so the deep pitch-black bowl, chrome bi-LED projector,
+    and 4 glowing Porsche quad LED DRL pods (Emission=32) are 100% unobstructed and
+    razor-sharp through the clear Fresnel polycarbonate cover in shot_01 & shot_04!
     """
     objs = []
 
     for side, tag in [(-1.0, "L"), (1.0, "R")]:
-        origin = Vector((side * 0.675, 1.655, 0.672))
-        rot = Euler((math.radians(-33.0), math.radians(side * 14.0), math.radians(-side * 9.0)), "XYZ").to_matrix()
+        # Sample 4 perimeter rim points on the undepressed fender rim around (side*0.675, 1.655)
+        rim_samples = []
+        for ox, oy in [(0.0, 0.195), (0.0, -0.195), (side * 0.150, 0.0), (-side * 0.150, 0.0)]:
+            h, loc, _, _ = eval_body.ray_cast(Vector((side * 0.675 + ox, 1.655 + oy, 1.6)), Vector((0.0, 0.0, -1.0)))
+            if h:
+                rim_samples.append(loc)
+        if len(rim_samples) == 4:
+            origin = (rim_samples[0] + rim_samples[1] + rim_samples[2] + rim_samples[3]) * 0.25
+            v_fwd = (rim_samples[0] - rim_samples[1]).normalized()
+            v_out = (rim_samples[2] - rim_samples[3]).normalized()
+            v_up = v_out.cross(v_fwd).normalized() if side < 0 else v_fwd.cross(v_out).normalized()
+            if v_up.z < 0:
+                v_up = -v_up
+            v_side = v_fwd.cross(v_up).normalized()
+            v_fwd = v_up.cross(v_side).normalized()
+            rot = Matrix((v_side, v_fwd, v_up)).transposed()
+        else:
+            origin = Vector((side * 0.675, 1.655, 0.728))
+            rot = Euler((math.radians(-33.0), math.radians(side * 14.0), math.radians(-side * 9.0)), "XYZ").to_matrix()
 
-        # Layer 1: Deep recessed gloss pitch-black (#050608) teardrop bucket housing
+        # Layer 1: Deep gloss pitch-black (#040507) concave teardrop bowl seated inside open cavity
         bm_b = bmesh.new()
-        bmesh.ops.create_uvsphere(bm_b, u_segments=28, v_segments=14, radius=1.0)
-        for v in bm_b.verts:
-            v.co.x *= 0.128
-            v.co.y *= 0.168
-            v.co.z = min(v.co.z * 0.065, 0.0) - 0.022
-            v.co = origin + rot @ v.co
-        objs.append(create_mesh_object(f"Headlight_L1_Bucket_{tag}", bm_b, mat=mats["gloss_black"], parent=parent, smooth=True, collection=collection))
+        rings_b = []
+        for rad in [0.02, 0.35, 0.68, 0.92, 1.02]:
+            row = []
+            for s in range(32):
+                a = 2.0 * math.pi * s / 32
+                lx = math.cos(a) * 0.138 * rad
+                ly = math.sin(a) * 0.178 * rad
+                # Deep concave bowl dropping -0.068 m below fender rim (strictly above depressed -0.115 m floor!)
+                lz = -0.068 * (1.0 - rad * rad) + 0.002
+                row.append(bm_b.verts.new(origin + rot @ Vector((lx, ly, lz))))
+            rings_b.append(row)
+        for r_i in range(len(rings_b) - 1):
+            for s in range(32):
+                sn = (s + 1) % 32
+                bm_b.faces.new((rings_b[r_i][s], rings_b[r_i + 1][s], rings_b[r_i + 1][sn], rings_b[r_i][sn]))
+        objs.append(create_mesh_object(f"Headlight_L1_Bowl_{tag}", bm_b, mat=mats["gloss_black"], parent=parent, smooth=True, collection=collection))
 
-        # Layer 2: Chamfered satin-black outer bezel trim ring flush on fender edge
+        # Layer 2: Chamfered satin-black outer bezel trim ring flush on the fender rim
         bm_bz = bmesh.new()
-        bz_pts = []
-        for s in range(32):
-            a = 2.0 * math.pi * s / 32
-            lx = math.cos(a) * 0.132
-            ly = math.sin(a) * 0.172
-            lz = -0.004
-            bz_pts.append(origin + rot @ Vector((lx, ly, lz)))
-        add_tube_path(bm_bz, bz_pts, radius=0.010, segments=8, closed=True)
+        bz_pts = [origin + rot @ Vector((math.cos(2 * math.pi * s / 36) * 0.140, math.sin(2 * math.pi * s / 36) * 0.180, 0.004)) for s in range(36)]
+        add_tube_path(bm_bz, bz_pts, radius=0.011, segments=8, closed=True)
         objs.append(create_mesh_object(f"Headlight_L2_Bezel_{tag}", bm_bz, mat=mats["carbon_matte"], parent=parent, smooth=True, collection=collection))
 
-        # Layer 3: Large central chrome/black bi-LED projector barrel + convex optic dome
+        # Layer 3: Chrome bi-LED projector barrel + gleaming convex optic dome
         bm_pr = bmesh.new()
         bmesh.ops.create_cone(
             bm_pr,
             cap_ends=True,
             cap_tris=False,
-            segments=24,
-            radius1=0.044,
-            radius2=0.036,
-            depth=0.042,
-            matrix=Matrix.Translation(Vector((0.0, 0.0, -0.036))),
+            segments=28,
+            radius1=0.048,
+            radius2=0.038,
+            depth=0.046,
+            matrix=Matrix.Translation(Vector((0.0, 0.0, -0.034))),
         )
         for v in bm_pr.verts:
             v.co = origin + rot @ v.co
         objs.append(create_mesh_object(f"Headlight_L3_ProjectorBarrel_{tag}", bm_pr, mat=mats["chrome"], parent=parent, smooth=True, collection=collection))
 
         bm_pd = bmesh.new()
-        bmesh.ops.create_uvsphere(bm_pd, u_segments=20, v_segments=10, radius=0.030)
+        bmesh.ops.create_uvsphere(bm_pd, u_segments=20, v_segments=12, radius=0.032)
         for v in bm_pd.verts:
-            v.co.z = v.co.z * 0.65 - 0.014
+            v.co.z = v.co.z * 0.65 - 0.010
             v.co = origin + rot @ v.co
         objs.append(create_mesh_object(f"Headlight_L3_ProjectorLens_{tag}", bm_pd, mat=mats["led_white"], parent=parent, smooth=True, collection=collection))
 
-        # Layer 4: 4 sculpted Porsche quad-LED DRL pods (metallic collars + bright white optics, Emission=28)
+        # Layer 4: 4 sculpted Porsche quad-LED DRL pods (brushed collars + bright white Emission=32 optics!)
         bm_col = bmesh.new()
         bm_drl = bmesh.new()
-        drl_offsets = [(-0.056, 0.064), (0.056, 0.064), (-0.058, -0.064), (0.058, -0.064)]
+        drl_offsets = [(-0.062, 0.072), (0.062, 0.072), (-0.064, -0.072), (0.064, -0.072)]
         for ox, oy in drl_offsets:
-            m_col = Matrix.Translation((ox, oy, -0.022)) @ Matrix.Diagonal((0.030, 0.018, 0.016, 1.0))
+            m_col = Matrix.Translation((ox, oy, -0.018)) @ Matrix.Diagonal((0.036, 0.022, 0.018, 1.0))
             bmesh.ops.create_cube(bm_col, size=1.0, matrix=m_col)
-            m_em = Matrix.Translation((ox, oy, -0.013)) @ Matrix.Diagonal((0.022, 0.011, 0.008, 1.0))
+            m_em = Matrix.Translation((ox, oy, -0.008)) @ Matrix.Diagonal((0.028, 0.015, 0.010, 1.0))
             bmesh.ops.create_cube(bm_drl, size=1.0, matrix=m_em)
         for v in bm_col.verts:
             v.co = origin + rot @ v.co
@@ -1578,10 +1615,10 @@ def build_photoreal_headlights_and_taillight(mats, parent, collection):
         objs.append(create_mesh_object(f"Headlight_L4_DRLCollars_{tag}", bm_col, mat=mats["chrome"], parent=parent, smooth=False, collection=collection))
         objs.append(create_mesh_object(f"Headlight_L4_QuadDRL_{tag}", bm_drl, mat=mats["led_white"], parent=parent, smooth=False, collection=collection))
 
-        # Layer 5: Subtle horizontal internal cooling fins / indicator accent strip
+        # Layer 5: Subtle horizontal internal cooling fins / accent strips
         bm_fin = bmesh.new()
-        for fy in (-0.115, 0.115):
-            m_f = Matrix.Translation((0.0, fy, -0.028)) @ Matrix.Diagonal((0.090, 0.008, 0.010, 1.0))
+        for fy in (-0.122, 0.122):
+            m_f = Matrix.Translation((0.0, fy, -0.022)) @ Matrix.Diagonal((0.095, 0.009, 0.012, 1.0))
             bmesh.ops.create_cube(bm_fin, size=1.0, matrix=m_f)
         for v in bm_fin.verts:
             v.co = origin + rot @ v.co
@@ -1594,9 +1631,9 @@ def build_photoreal_headlights_and_taillight(mats, parent, collection):
             row = []
             for s in range(32):
                 a = 2.0 * math.pi * s / 32
-                lx = math.cos(a) * 0.130 * rad
-                ly = math.sin(a) * 0.170 * rad
-                lz = 0.024 * (1.0 - rad * rad) + 0.002
+                lx = math.cos(a) * 0.138 * rad
+                ly = math.sin(a) * 0.178 * rad
+                lz = 0.028 * (1.0 - rad * rad) + 0.008
                 row.append(bm_cv.verts.new(origin + rot @ Vector((lx, ly, lz))))
             rings_c.append(row)
         for r_i in range(len(rings_c) - 1):
@@ -1605,40 +1642,57 @@ def build_photoreal_headlights_and_taillight(mats, parent, collection):
                 bm_cv.faces.new((rings_c[r_i][s], rings_c[r_i + 1][s], rings_c[r_i + 1][sn], rings_c[r_i][sn]))
         objs.append(create_mesh_object(f"Headlight_L6_ClearCover_{tag}", bm_cv, mat=mats["glass_headlight"], parent=parent, smooth=True, collection=collection))
 
-    # Curved Crimson-Red LED Taillight Bar tightly nested inside recessed matte-black rear fascia band
+    # Crisp Recessed Matte-Black Horizontal Rear Fascia Band wrapping smoothly around curved LED taillight bar
+    bm_rf = bmesh.new()
+    rf_rows = []
+    for z_off in (-0.052, 0.052):
+        row = []
+        for s in np.linspace(-1.0, 1.0, 29):
+            x = s * 0.80
+            y = -2.185 + 0.062 * (s * s)
+            z = 0.680 - 0.014 * (s * s) + z_off
+            row.append(bm_rf.verts.new((x, y, z)))
+        rf_rows.append(row)
+    for i in range(len(rf_rows[0]) - 1):
+        bm_rf.faces.new((rf_rows[0][i], rf_rows[0][i + 1], rf_rows[1][i + 1], rf_rows[1][i]))
+    objs.append(create_mesh_object("Rear_FasciaBlackBand", bm_rf, mat=mats["gloss_black"], parent=parent, smooth=True, collection=collection))
+
+    # Curved Crimson-Red LED Taillight Bar nested inside the matte-black rear fascia band
     bm_tl = bmesh.new()
     tl_pts = []
     for s in np.linspace(-1.0, 1.0, 29):
-        x = s * 0.76
-        y = -2.195 + 0.058 * (s * s)
+        x = s * 0.77
+        y = -2.202 + 0.060 * (s * s)
         z = 0.680 - 0.014 * (s * s)
         tl_pts.append((x, y, z))
     add_tube_path(bm_tl, tl_pts, radius=0.012, segments=10)
     objs.append(create_mesh_object("Rear_LEDTaillightBar", bm_tl, mat=mats["led_red"], parent=parent, smooth=True, collection=collection))
 
     bm_tlg = bmesh.new()
-    tlg_pts = [(p[0], p[1] - 0.012, p[2]) for p in tl_pts]
-    add_tube_path(bm_tlg, tlg_pts, radius=0.020, segments=10)
+    tlg_pts = [(p[0], p[1] - 0.010, p[2]) for p in tl_pts]
+    add_tube_path(bm_tlg, tlg_pts, radius=0.019, segments=10)
     objs.append(create_mesh_object("Rear_TaillightCover", bm_tlg, mat=mats["glass_taillight"], parent=parent, smooth=True, collection=collection))
 
     return objs
 
 
 # =============================================================================
-# 9. AERO PACKAGE, SWAN-NECK WING, RECESSED VENTS, DIFFUSER & TITANIUM EXHAUSTS
+# 9. AERO PACKAGE, CLEAN SPLITTER, SWAN-NECK WING, DIFFUSER & TITANIUM EXHAUSTS
 # =============================================================================
 
 def build_aero_package(mats, eval_body, parent, collection):
     objs = []
 
-    # 1) ONE Single Tight Flush Matte-Carbon Front Splitter with Upturned End Fences (ZERO double shelf!)
+    # 1) Clean Single Flush Matte-Carbon Front Splitter ending strictly flush with upturned end-fence!
+    # (Deleted stray rear double-sheet tab/spike ahead of front tire!)
     bm = bmesh.new()
-    xs = np.linspace(-0.92, 0.92, 29)
+    xs = np.linspace(-0.91, 0.91, 29)
     tf, tb, bf, bb = [], [], [], []
     for x in xs:
-        s = abs(x) / 0.92
-        y_f = 2.248 - 0.22 * (s ** 2.1)
-        y_b = 1.72
+        s = abs(x) / 0.91
+        y_f = 2.248 - 0.20 * (s ** 2.1)
+        # Taper rear edge cleanly forward at outer corners to end flush at y=1.86 with the end-fence!
+        y_b = 1.76 + 0.10 * (s ** 1.6)
         tf.append(bm.verts.new((x, y_f, 0.092)))
         tb.append(bm.verts.new((x, y_b, 0.094)))
         bf.append(bm.verts.new((x, y_f - 0.008, 0.068)))
@@ -1647,30 +1701,32 @@ def build_aero_package(mats, eval_body, parent, collection):
         bm.faces.new((tb[i], tf[i], tf[i + 1], tb[i + 1]))
         bm.faces.new((bf[i], bb[i], bb[i + 1], bf[i + 1]))
         bm.faces.new((bf[i], tf[i], tf[i + 1], bf[i + 1]))
-    # Sculpted upturned splitter end-fences on both corners
+    # Vertical upturned end-fences strictly flush with outer splitter edge (y = 1.86..2.06)
     for side in (-1.0, 1.0):
-        m_ef = Matrix.Translation((side * 0.925, 1.94, 0.135)) @ Matrix.Diagonal((0.012, 0.24, 0.11, 1.0))
+        m_ef = Matrix.Translation((side * 0.912, 1.96, 0.130)) @ Matrix.Diagonal((0.012, 0.20, 0.105, 1.0))
         bmesh.ops.create_cube(bm, size=1.0, matrix=m_ef)
     objs.append(create_mesh_object("Aero_FrontSplitter", bm, mat=mats["carbon_matte"], parent=parent, smooth=True, collection=collection))
 
-    # 2) Pitch-Black Recessed Radiator Core + 4 Thin Dark Vertical Vanes (strictly BEHIND plate!) + Hood Louvers
+    # 2) Deep Pitch-Black Recessed Front Grille Cavity + Subtle Honeycomb Mesh + 4 Thin Dark Vertical Vanes
+    bm_gm = bmesh.new()
+    bmesh.ops.create_cube(bm_gm, size=1.0, matrix=Matrix.Translation((0.0, 2.02, 0.215)) @ Matrix.Diagonal((1.46, 0.04, 0.25, 1.0)))
+    objs.append(create_mesh_object("Aero_FrontGrilleMesh", bm_gm, mat=mats["grille_mesh"], parent=parent, smooth=False, collection=collection))
+
     bm = bmesh.new()
-    # Deep pitch-black radiator core backing
-    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, 2.02, 0.22)) @ Matrix.Diagonal((1.34, 0.04, 0.25, 1.0)))
-    # 4 thin dark vertical splitter vanes sitting cleanly BEHIND the license plate (y=2.09..2.17)
-    for vx in (-0.48, -0.22, 0.22, 0.48):
-        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((vx, 2.11, 0.21)) @ Matrix.Diagonal((0.014, 0.11, 0.21, 1.0)))
-    # Recessed dark cooling louvers inside the U-shaped hood air extractor
-    for ly in (0.98, 1.08, 1.18, 1.28, 1.38):
+    # 4 thin dark vertical splitter vanes strictly behind license plate (zero overlap with plate text!)
+    for vx in (-0.52, -0.24, 0.24, 0.52):
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((vx, 2.10, 0.205)) @ Matrix.Diagonal((0.012, 0.12, 0.20, 1.0)))
+    # Recessed dark cooling louvers inside U-shaped hood air extractor
+    for ly in (0.96, 1.06, 1.16, 1.26, 1.36):
         m_slat = (
-            Matrix.Translation((0.0, ly, 0.64 - (ly - 0.98) * 0.13))
+            Matrix.Translation((0.0, ly, 0.64 - (ly - 0.96) * 0.13))
             @ Euler((math.radians(30), 0, 0)).to_matrix().to_4x4()
-            @ Matrix.Diagonal((0.52, 0.042, 0.010, 1.0))
+            @ Matrix.Diagonal((0.48, 0.040, 0.010, 1.0))
         )
         bmesh.ops.create_cube(bm, size=1.0, matrix=m_slat)
-    objs.append(create_mesh_object("Aero_RadiatorAndHoodLouvers", bm, mat=mats["interior_dark"], parent=parent, smooth=False, collection=collection))
+    objs.append(create_mesh_object("Aero_RadiatorVanesAndHoodLouvers", bm, mat=mats["interior_dark"], parent=parent, smooth=False, collection=collection))
 
-    # 3) 2 Pairs of Razor-Thin Curved Matte-Carbon Dive-Plane Canards Hugging Lower Bumper Cheeks
+    # 3) 2 Pairs of Razor-Thin Curved Matte-Carbon Dive-Plane Canards
     for side, tag in [(-1.0, "L"), (1.0, "R")]:
         bm = bmesh.new()
         for z_base, y_start, width_out in [(0.195, 2.04, 0.058), (0.285, 1.98, 0.050)]:
@@ -1679,7 +1735,7 @@ def build_aero_package(mats, eval_body, parent, collection):
                 y = y_start - t * 0.30
                 z = z_base + (t ** 1.35) * 0.095
                 orig = Vector((side * 1.8, y, z))
-                hit, loc, norm, _ = eval_body.ray_cast(orig, Vector((-side, 0.0, 0.0)))
+                hit, loc, _, _ = eval_body.ray_cast(orig, Vector((-side, 0.0, 0.0)))
                 p_in = loc - Vector((side * 0.012, 0.0, 0.0)) if hit else Vector((side * (hw_haunch(y) * 0.92), y, z))
                 out_w = width_out * math.sin(t * math.pi * 0.85 + 0.12)
                 p_out = p_in + Vector((side * (out_w + 0.012), -0.015, 0.010))
@@ -1691,7 +1747,7 @@ def build_aero_package(mats, eval_body, parent, collection):
                 bm.faces.new((rows_b[i][1], rows_t[i][1], rows_t[i + 1][1], rows_b[i + 1][1]))
         objs.append(create_mesh_object(f"Aero_DivePlaneCanards_{tag}", bm, mat=mats["carbon_matte"], parent=parent, smooth=True, collection=collection))
 
-        # 4) Flush Recessed Front Fender Cooling Louvers Seated Tangent on Front Wheel-Arch Crowns
+        # 4) Flush Recessed Front Fender Cooling Louvers
         bm_lv = bmesh.new()
         for k in range(5):
             yl = 1.44 - k * 0.052
@@ -1703,18 +1759,16 @@ def build_aero_package(mats, eval_body, parent, collection):
                 p1 = l1 + n1.normalized() * 0.003
                 p2 = p1 + Vector((0, -0.024, 0.004))
                 p3 = p0 + Vector((0, -0.024, 0.004))
-                v0, v1, v2, v3 = bm_lv.verts.new(p0), bm_lv.verts.new(p1), bm_lv.verts.new(p2), bm_lv.verts.new(p3)
-                bm_lv.faces.new((v0, v1, v2, v3))
+                bm_lv.faces.new((bm_lv.verts.new(p0), bm_lv.verts.new(p1), bm_lv.verts.new(p2), bm_lv.verts.new(p3)))
         objs.append(create_mesh_object(f"Aero_FenderLouvers_{tag}", bm_lv, mat=mats["interior_dark"], parent=parent, smooth=False, collection=collection))
 
-        # 5) 3 Horizontal Internal Vanes INSIDE the Recessed D-Shaped Rear Brake Scoop (NOT extruded outside!)
+        # 5) 3 Horizontal Internal Vanes INSIDE Recessed D-Shaped Rear Brake Scoop
         bm_dv = bmesh.new()
         for vz in (0.50, 0.57, 0.64):
-            m_v = Matrix.Translation((side * 0.905, -0.71, vz)) @ Matrix.Diagonal((0.055, 0.16, 0.009, 1.0))
-            bmesh.ops.create_cube(bm_dv, size=1.0, matrix=m_v)
+            bmesh.ops.create_cube(bm_dv, size=1.0, matrix=Matrix.Translation((side * 0.905, -0.71, vz)) @ Matrix.Diagonal((0.055, 0.16, 0.009, 1.0)))
         objs.append(create_mesh_object(f"Aero_DScoopInternalVanes_{tag}", bm_dv, mat=mats["interior_dark"], parent=parent, smooth=False, collection=collection))
 
-        # 6) Smooth Full-Length Matte-Carbon Side Skirt Blending into Thin Curved End-Vane (ZERO clunky block!)
+        # 6) Smooth Full-Length Matte-Carbon Side Skirt Blending into Thin Curved End-Vane
         bm_sk = bmesh.new()
         ys_sk = np.linspace(0.92, -0.76, 14)
         s_rows = []
@@ -1742,7 +1796,7 @@ def build_aero_package(mats, eval_body, parent, collection):
         bmesh.ops.create_cube(bm_dh, size=1.0, matrix=Matrix.Translation(dh_pos) @ Matrix.Diagonal((0.014, 0.125, 0.024, 1.0)))
         objs.append(create_mesh_object(f"Body_DoorHandle_{tag}", bm_dh, mat=mats["gloss_black"], parent=parent, smooth=True, collection=collection))
 
-        # 8) Sculpted GT3 Side Mirror (carbon stalk + lime-yellow cap)
+        # 8) Sculpted GT3 Side Mirror
         bm_ms = bmesh.new()
         add_tube_path(
             bm_ms,
@@ -1760,8 +1814,7 @@ def build_aero_package(mats, eval_body, parent, collection):
             v.co.z = v.co.z * 0.046 + 0.89
         objs.append(create_mesh_object(f"Mirror_Cap_{tag}", bm_mc, mat=mats["paint_yellow"], parent=parent, smooth=True, collection=collection))
 
-    # 9) Upgraded Swan-Neck Rear Wing (NACA Cambered Airfoil + Gurney Flap + Decklid Plinths +
-    #    S-Curved Top-Mount Pylons + Bolted Clevis Brackets + Chamfered Jet-Carbon Endplates w/ Yellow Stripe)
+    # 9) Swan-Neck Rear Wing (KEEP b2 WIN!)
     bm_w = bmesh.new()
     chord = 0.34
     y_le = -1.98
@@ -1769,27 +1822,18 @@ def build_aero_package(mats, eval_body, parent, collection):
     prof_pts = []
     u_ch = np.linspace(0.0, 1.0, 13)
     for t in u_ch:
-        yt = y_le - t * chord
-        # True cambered inverted NACA-style profile
-        zt = z_wing + 0.012 * math.sin(t * math.pi) + 0.036 * t
-        prof_pts.append((yt, zt))
+        prof_pts.append((y_le - t * chord, z_wing + 0.012 * math.sin(t * math.pi) + 0.036 * t))
     for t in reversed(u_ch[1:-1]):
-        yt = y_le - t * chord
-        zt = z_wing - 0.042 * math.sin(t * math.pi) + 0.036 * t
-        prof_pts.append((yt, zt))
+        prof_pts.append((y_le - t * chord, z_wing - 0.042 * math.sin(t * math.pi) + 0.036 * t))
 
     x_span = np.linspace(-0.94, 0.94, 19)
-    w_rings = []
-    for x in x_span:
-        dz_s = 0.015 * ((abs(x) / 0.94) ** 2)
-        w_rings.append([bm_w.verts.new((x, py, pz + dz_s)) for (py, pz) in prof_pts])
+    w_rings = [[bm_w.verts.new((x, py, pz + 0.015 * ((abs(x) / 0.94) ** 2))) for (py, pz) in prof_pts] for x in x_span]
     n_p = len(prof_pts)
     for i in range(len(w_rings) - 1):
         for j in range(n_p):
             jn = (j + 1) % n_p
             f = bm_w.faces.new((w_rings[i][j], w_rings[i + 1][j], w_rings[i + 1][jn], w_rings[i][jn]))
             f.material_index = 0 if j < len(u_ch) - 1 else 1
-    # Crisp thin vertical upper Gurney flap along trailing edge
     m_gf = Matrix.Translation((0.0, y_le - chord + 0.004, z_wing + 0.052)) @ Matrix.Diagonal((1.88, 0.007, 0.022, 1.0))
     res = bmesh.ops.create_cube(bm_w, size=1.0, matrix=m_gf)
     for v in res["verts"]:
@@ -1797,12 +1841,7 @@ def build_aero_package(mats, eval_body, parent, collection):
             f.material_index = 1
     objs.append(
         create_mesh_object(
-            "Wing_Mainplane",
-            bm_w,
-            mat=[mats["paint_yellow"], mats["carbon_matte"]],
-            parent=parent,
-            smooth=True,
-            collection=collection,
+            "Wing_Mainplane", bm_w, mat=[mats["paint_yellow"], mats["carbon_matte"]], parent=parent, smooth=True, collection=collection
         )
     )
 
@@ -1811,20 +1850,10 @@ def build_aero_package(mats, eval_body, parent, collection):
     bm_ep_accent = bmesh.new()
     for side in (-1.0, 1.0):
         px = side * 0.34
-        # Sculpted decklid mounting plinth
-        bmesh.ops.create_cube(
-            bm_sp,
-            size=1.0,
-            matrix=Matrix.Translation((px, -1.84, 0.865)) @ Matrix.Diagonal((0.046, 0.16, 0.042, 1.0)),
-        )
-        # Sleek S-curved swan-neck pylon arching over TOP of wing
+        bmesh.ops.create_cube(bm_sp, size=1.0, matrix=Matrix.Translation((px, -1.84, 0.865)) @ Matrix.Diagonal((0.046, 0.16, 0.042, 1.0)))
         pylon_pts = [
-            (px, -1.84, 0.87),
-            (px, -1.91, 1.02),
-            (px, -1.97, 1.18),
-            (px, -1.99, 1.315),
-            (px, -2.08, 1.322),
-            (px, -2.12, 1.268),
+            (px, -1.84, 0.87), (px, -1.91, 1.02), (px, -1.97, 1.18),
+            (px, -1.99, 1.315), (px, -2.08, 1.322), (px, -2.12, 1.268),
         ]
         rings_p = []
         for k, p in enumerate(pylon_pts):
@@ -1832,22 +1861,16 @@ def build_aero_package(mats, eval_body, parent, collection):
             tang = (Vector(pylon_pts[min(k + 1, len(pylon_pts) - 1)]) - Vector(pylon_pts[max(k - 1, 0)])).normalized()
             side_v = Vector((1, 0, 0))
             norm_v = side_v.cross(tang).normalized()
-            ring = [
+            rings_p.append([
                 bm_sp.verts.new(pv + side_v * (math.cos(2 * math.pi * s / 10) * 0.010) + norm_v * (math.sin(2 * math.pi * s / 10) * 0.034))
                 for s in range(10)
-            ]
-            rings_p.append(ring)
+            ])
         for k in range(len(rings_p) - 1):
             for s in range(10):
                 sn = (s + 1) % 10
                 bm_sp.faces.new((rings_p[k][s], rings_p[k][sn], rings_p[k + 1][sn], rings_p[k + 1][s]))
 
-        # Bolted Top-Mount Clevis Bracket + visible tiny chrome hex bolt heads
-        bmesh.ops.create_cube(
-            bm_sp,
-            size=1.0,
-            matrix=Matrix.Translation((px, -2.12, 1.270)) @ Matrix.Diagonal((0.036, 0.115, 0.032, 1.0)),
-        )
+        bmesh.ops.create_cube(bm_sp, size=1.0, matrix=Matrix.Translation((px, -2.12, 1.270)) @ Matrix.Diagonal((0.036, 0.115, 0.032, 1.0)))
         for by in (-2.085, -2.12, -2.155):
             for bs in (-1.0, 1.0):
                 bmesh.ops.create_cone(
@@ -1861,16 +1884,8 @@ def build_aero_package(mats, eval_body, parent, collection):
                     matrix=Matrix.Translation((px + bs * 0.020, by, 1.272)) @ Euler((0, math.pi * 0.5, 0)).to_matrix().to_4x4(),
                 )
 
-        # Tapered Multi-Faceted Chamfered Jet-Carbon Endplate
         ex = side * 0.948
-        ep_poly = [
-            (-1.92, 1.285),
-            (-2.01, 1.325),
-            (-2.34, 1.318),
-            (-2.37, 1.155),
-            (-2.22, 1.055),
-            (-1.97, 1.095),
-        ]
+        ep_poly = [(-1.92, 1.285), (-2.01, 1.325), (-2.34, 1.318), (-2.37, 1.155), (-2.22, 1.055), (-1.97, 1.095)]
         v_in = [bm_sp.verts.new((ex - side * 0.006, py, pz)) for (py, pz) in ep_poly]
         v_out = [bm_sp.verts.new((ex + side * 0.006, py, pz)) for (py, pz) in ep_poly]
         bm_sp.faces.new(v_in)
@@ -1879,31 +1894,27 @@ def build_aero_package(mats, eval_body, parent, collection):
             kn = (k + 1) % len(ep_poly)
             bm_sp.faces.new((v_in[k], v_in[kn], v_out[kn], v_out[k]))
 
-        # Crisp lime-yellow accent stripe along outer chamfer of endplate
-        m_es = Matrix.Translation((ex + side * 0.008, -2.15, 1.285)) @ Matrix.Diagonal((0.004, 0.31, 0.024, 1.0))
-        bmesh.ops.create_cube(bm_ep_accent, size=1.0, matrix=m_es)
+        bmesh.ops.create_cube(
+            bm_ep_accent,
+            size=1.0,
+            matrix=Matrix.Translation((ex + side * 0.008, -2.15, 1.285)) @ Matrix.Diagonal((0.004, 0.31, 0.024, 1.0)),
+        )
 
     objs.append(create_mesh_object("Wing_SwanNeckAndEndplates", bm_sp, mat=mats["carbon_matte"], parent=parent, smooth=False, collection=collection))
     objs.append(create_mesh_object("Wing_ClevisHexBolts", bm_bolts, mat=mats["chrome"], parent=parent, smooth=False, collection=collection))
     objs.append(create_mesh_object("Wing_EndplateAccent", bm_ep_accent, mat=mats["paint_yellow"], parent=parent, smooth=False, collection=collection))
 
-    # 10) Tucked 5-Strake Matte-Carbon Rear Diffuser (flush with rear bumper profile, zero jagged rake!)
+    # 10) Tucked 5-Strake Matte-Carbon Rear Diffuser (KEEP b2 WIN!)
     bm_d = bmesh.new()
-    m_tray = (
-        Matrix.Translation((0.0, -1.96, 0.165))
-        @ Euler((math.radians(-14), 0, 0)).to_matrix().to_4x4()
-        @ Matrix.Diagonal((1.34, 0.38, 0.022, 1.0))
-    )
+    m_tray = Matrix.Translation((0.0, -1.96, 0.165)) @ Euler((math.radians(-14), 0, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((1.34, 0.38, 0.022, 1.0))
     bmesh.ops.create_cube(bm_d, size=1.0, matrix=m_tray)
-    # 5 tapered aero strakes tucked cleanly inside lower rear bumper cutout
     for sx in (-0.54, -0.31, 0.0, 0.31, 0.54):
         s_len = 0.32 - 0.06 * (abs(sx) / 0.54)
         s_h = 0.15 - 0.03 * (abs(sx) / 0.54)
-        m_st = Matrix.Translation((sx, -2.01, 0.175)) @ Matrix.Diagonal((0.014, s_len, s_h, 1.0))
-        bmesh.ops.create_cube(bm_d, size=1.0, matrix=m_st)
+        bmesh.ops.create_cube(bm_d, size=1.0, matrix=Matrix.Translation((sx, -2.01, 0.175)) @ Matrix.Diagonal((0.014, s_len, s_h, 1.0)))
     objs.append(create_mesh_object("Aero_RearDiffuser5Strake", bm_d, mat=mats["carbon_matte"], parent=parent, smooth=False, collection=collection))
 
-    # 11) Dual Center-Exit Heat-Blued Burnt-Titanium Exhaust Tips (KEEP b1 WIN!)
+    # 11) Dual Center-Exit Heat-Blued Burnt-Titanium Exhaust Tips (KEEP b2 WIN!)
     for side, tag in [(-1.0, "L"), (1.0, "R")]:
         bm_ex = bmesh.new()
         r_out, r_in = 0.050, 0.043
@@ -1936,7 +1947,6 @@ def build_aero_package(mats, eval_body, parent, collection):
 def build_dark_interior_cockpit(mats, parent, collection):
     objs = []
 
-    # 1) Matte-Black Inner Cabin Tub (#0A0B0D): Floorpan, Firewall, Inner Door Cards, Rear Bulkhead, Roof Liner
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, -0.14, 0.24)) @ Matrix.Diagonal((1.40, 2.02, 0.10, 1.0)))
     for side in (-1.0, 1.0):
@@ -1946,11 +1956,9 @@ def build_dark_interior_cockpit(mats, parent, collection):
     bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, 0.06, 0.45)) @ Matrix.Diagonal((0.24, 1.16, 0.34, 1.0)))
     bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, -0.78, 0.62)) @ Matrix.Diagonal((1.34, 0.16, 0.68, 1.0)))
     bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, -1.16, 0.74)) @ Matrix.Diagonal((1.16, 0.76, 0.14, 1.0)))
-    # Dark inner roof liner strictly inside greenhouse
     bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, -0.18, 1.225)) @ Matrix.Diagonal((0.92, 0.78, 0.03, 1.0)))
     objs.append(create_mesh_object("Interior_DarkCabinTub", bm, mat=mats["interior_dark"], parent=parent, smooth=False, collection=collection))
 
-    # 2) Full FIA Tubular Roll Cage
     bm_rc = bmesh.new()
     add_tube_path(
         bm_rc,
@@ -1970,7 +1978,6 @@ def build_dark_interior_cockpit(mats, parent, collection):
     add_tube_path(bm_rc, [(0.46, -0.42, 1.14), (-0.44, -1.10, 0.84)], radius=0.018, segments=8)
     objs.append(create_mesh_object("Interior_RollCage", bm_rc, mat=mats["gloss_black"], parent=parent, smooth=True, collection=collection))
 
-    # 3) FIA Winged Carbon Bucket Seat
     bm_st = bmesh.new()
     bmesh.ops.create_cube(bm_st, size=1.0, matrix=Matrix.Translation((-0.34, -0.02, 0.36)) @ Matrix.Diagonal((0.46, 0.48, 0.12, 1.0)))
     bmesh.ops.create_cube(
@@ -1982,7 +1989,6 @@ def build_dark_interior_cockpit(mats, parent, collection):
         bmesh.ops.create_cube(bm_st, size=1.0, matrix=Matrix.Translation((-0.34 + s * 0.22, -0.26, 0.90)) @ Matrix.Diagonal((0.06, 0.20, 0.22, 1.0)))
     objs.append(create_mesh_object("Interior_BucketSeat", bm_st, mat=mats["interior_dark"], parent=parent, smooth=True, collection=collection))
 
-    # 4) Red 6-Point Racing Harness
     bm_hr = bmesh.new()
     for sx in (-0.43, -0.25):
         add_tube_path(
@@ -1993,7 +1999,6 @@ def build_dark_interior_cockpit(mats, parent, collection):
         )
     objs.append(create_mesh_object("Interior_RedHarness", bm_hr, mat=mats["harness_red"], parent=parent, smooth=True, collection=collection))
 
-    # 5) Inside-the-Window Safety Net
     bm_net = bmesh.new()
     for z_line in (0.88, 0.96, 1.04):
         add_tube_path(bm_net, [(-0.60, 0.16, z_line), (-0.59, -0.34, z_line + 0.03)], radius=0.006, segments=6)
@@ -2001,7 +2006,6 @@ def build_dark_interior_cockpit(mats, parent, collection):
         add_tube_path(bm_net, [(-0.61, y_line, 0.84), (-0.55, y_line, 1.11)], radius=0.006, segments=6)
     objs.append(create_mesh_object("Interior_SafetyNet", bm_net, mat=mats["interior_dark"], parent=parent, smooth=False, collection=collection))
 
-    # 6) Butterfly GT3 Steering Wheel
     bm_sw = bmesh.new()
     add_tube_path(bm_sw, [(-0.34, 0.54, 0.72), (-0.34, 0.28, 0.79)], radius=0.022, segments=10)
     sw_pts = [(-0.34 + math.cos(2 * math.pi * s / 20) * 0.145, 0.27, 0.79 + math.sin(2 * math.pi * s / 20) * 0.115) for s in range(21)]
@@ -2009,7 +2013,6 @@ def build_dark_interior_cockpit(mats, parent, collection):
     bmesh.ops.create_cube(bm_sw, size=1.0, matrix=Matrix.Translation((-0.34, 0.275, 0.79)) @ Matrix.Diagonal((0.24, 0.025, 0.09, 1.0)))
     objs.append(create_mesh_object("Interior_SteeringWheel", bm_sw, mat=mats["carbon_matte"], parent=parent, smooth=True, collection=collection))
 
-    # 7) Glowing MoTeC Telemetry Dash Display
     def dash_pt(u, v):
         return Vector((-0.44 + u * 0.20, 0.42 - v * 0.02, 0.78 + v * 0.11))
 
@@ -2035,7 +2038,6 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
     half_w = width * 0.5
     segs = 48
 
-    # 1) Tire Carcass & Tread
     bm_t = bmesh.new()
     prof = [
         (-half_w * 0.92, rim_r),
@@ -2059,9 +2061,6 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
             bm_t.faces.new((rings[s][k], rings[sn][k], rings[sn][k + 1], rings[s][k + 1]))
     objs.append(create_mesh_object(f"{name_prefix}_Tire", bm_t, mat=mats["tire_rubber"], parent=wheel_root, smooth=True, collection=collection))
 
-    # 2) Outer Sidewall with UPRIGHT, UN-MIRRORED Yellow "DUNLOP" Arcs (b2 FIXED!)
-    # Viewed from outside Left wheel (-X looking +X): screen-right is -Y -> u_dir = -co.y!
-    # Viewed from outside Right wheel (+X looking -X): screen-right is +Y -> u_dir = +co.y!
     bm_sw = bmesh.new()
     uv_layer = bm_sw.loops.layers.uv.new("UVMap")
     r_in_sw = rim_r * 1.01
@@ -2075,18 +2074,13 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
         out_v.append(bm_sw.verts.new((x_sw, ca * r_out_sw, sa * r_out_sw)))
     for s in range(segs):
         sn = (s + 1) % segs
-        if is_left:
-            f = bm_sw.faces.new((in_v[s], out_v[s], out_v[sn], in_v[sn]))
-        else:
-            f = bm_sw.faces.new((in_v[sn], out_v[sn], out_v[s], in_v[s]))
+        f = bm_sw.faces.new((in_v[s], out_v[s], out_v[sn], in_v[sn])) if is_left else bm_sw.faces.new((in_v[sn], out_v[sn], out_v[s], in_v[s]))
         for loop in f.loops:
             co = loop.vert.co
             u_dir = -co.y if is_left else co.y
-            v_dir = co.z
-            loop[uv_layer].uv = (0.5 + u_dir / (radius * 2.0), 0.5 + v_dir / (radius * 2.0))
+            loop[uv_layer].uv = (0.5 + u_dir / (radius * 2.0), 0.5 + co.z / (radius * 2.0))
     objs.append(create_mesh_object(f"{name_prefix}_SidewallDunlop", bm_sw, mat=mats["tire_sidewall"], parent=wheel_root, smooth=True, collection=collection))
 
-    # 3) Satin-Black Forged 10-Spoke (5x Y-Spoke) Center-Lock Rim
     bm_rim = bmesh.new()
     barrel_prof = [
         (-half_w * 0.90, rim_r * 0.92),
@@ -2094,11 +2088,7 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
         (half_w * 0.90, rim_r * 1.01),
         (half_w * 0.90, rim_r * 0.92),
     ]
-    b_rings = []
-    for s in range(segs):
-        a = 2.0 * math.pi * s / segs
-        ca, sa = math.cos(a), math.sin(a)
-        b_rings.append([bm_rim.verts.new((px, ca * pr, sa * pr)) for (px, pr) in barrel_prof])
+    b_rings = [[bm_rim.verts.new((px, math.cos(2 * math.pi * s / segs) * pr, math.sin(2 * math.pi * s / segs) * pr)) for (px, pr) in barrel_prof] for s in range(segs)]
     for s in range(segs):
         sn = (s + 1) % segs
         for k in range(len(barrel_prof)):
@@ -2129,7 +2119,6 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
     )
     objs.append(create_mesh_object(f"{name_prefix}_Rim10Spoke", bm_rim, mat=mats["wheel_black"], parent=wheel_root, smooth=True, collection=collection))
 
-    # 4) Red Anodized Center-Lock Nut
     bm_cl = bmesh.new()
     bmesh.ops.create_cone(
         bm_cl,
@@ -2143,7 +2132,6 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
     )
     objs.append(create_mesh_object(f"{name_prefix}_CenterLock", bm_cl, mat=mats["race_red"], parent=wheel_root, smooth=False, collection=collection))
 
-    # 5) Cross-Drilled Brushed-Steel Brake Rotor (strictly inboard of spokes -> zero clipping)
     rotor_r = rim_r * 0.80
     x_rotor = side * (half_w * 0.12)
     bm_rot = bmesh.new()
@@ -2164,7 +2152,6 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
             loop[uv_r].uv = (0.5 + co.y / (rotor_r * 2.0), 0.5 + co.z / (rotor_r * 2.0))
     objs.append(create_mesh_object(f"{name_prefix}_BrakeRotor", bm_rot, mat=mats["brake_rotor"], parent=wheel_root, smooth=True, collection=collection))
 
-    # 6) Red Multi-Piston Brake Caliper (strictly inboard of spokes -> zero z-clipping!)
     bm_cal = bmesh.new()
     cal_y_sign = -1.0 if y_center > 0 else 1.0
     a0 = math.radians(-26) if cal_y_sign > 0 else math.radians(154)
@@ -2189,18 +2176,16 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
     bm_cal.faces.new(list(reversed(c_rings[-1])))
     objs.append(create_mesh_object(f"{name_prefix}_BrakeCaliper", bm_cal, mat=mats["race_red"], parent=wheel_root, smooth=True, collection=collection))
 
-    # 7) Dark Wheel-Well Liner Arch
     bm_wl = bmesh.new()
     wl_r = radius + 0.042
     wl_segs = 18
-    wl_rings = []
-    for s in range(wl_segs + 1):
-        a = math.pi * s / wl_segs
-        ca, sa = math.cos(a), math.sin(a)
-        wl_rings.append([
-            bm_wl.verts.new((-side * half_w * 0.95, ca * wl_r, sa * wl_r)),
-            bm_wl.verts.new((side * half_w * 0.85, ca * wl_r, sa * wl_r)),
-        ])
+    wl_rings = [
+        [
+            bm_wl.verts.new((-side * half_w * 0.95, math.cos(math.pi * s / wl_segs) * wl_r, math.sin(math.pi * s / wl_segs) * wl_r)),
+            bm_wl.verts.new((side * half_w * 0.85, math.cos(math.pi * s / wl_segs) * wl_r, math.sin(math.pi * s / wl_segs) * wl_r)),
+        ]
+        for s in range(wl_segs + 1)
+    ]
     for s in range(wl_segs):
         bm_wl.faces.new((wl_rings[s][0], wl_rings[s + 1][0], wl_rings[s + 1][1], wl_rings[s][1]))
     objs.append(create_mesh_object(f"{name_prefix}_WheelWellLiner", bm_wl, mat=mats["interior_dark"], parent=wheel_root, smooth=True, collection=collection))
@@ -2209,7 +2194,7 @@ def build_wheel_assembly(name_prefix, x_center, y_center, radius, width, is_left
 
 
 # =============================================================================
-# 12. RAY-CAST CONFORMAL DECALS & UNOBSTRUCTED FRONT LICENSE PLATE
+# 12. RAY-CAST CONFORMAL DECALS (NOSE DUNLOP +0.007m!) & FRONT LICENSE PLATE
 # =============================================================================
 
 def build_livery_decals_and_plate(mats, eval_body, parent, collection):
@@ -2233,24 +2218,23 @@ def build_livery_decals_and_plate(mats, eval_body, parent, collection):
 
     objs.append(build_uv_grid_object("Front_LicensePlate", plate_pt, 2, 2, mats["decal_plate"], parent, collection))
 
-    # 2) Ray-Cast Projected Nose "DUNLOP" Decal (+0.0035 m along surface normal, ZERO z-fighting!)
+    # 2) Ray-Cast Projected Nose "DUNLOP" Decal — raised to n_offset = +0.007 m & 24x8 grid (ZERO clipping!)
     def nose_ray(u, v):
-        x = (0.5 - u) * 0.66
-        y = 2.135 - v * 0.160
+        x = (0.5 - u) * 0.64
+        y = 2.135 - v * 0.155
         orig = Vector((x, y, 1.5))
         direction = Vector((0.0, 0.0, -1.0))
-        fallback = Vector((x, y, z_centerline(y) + 0.005))
+        fallback = Vector((x, y, z_centerline(y) + 0.008))
         return orig, direction, fallback
 
     objs.append(
         project_decal_onto_body(
-            "Decal_NoseDunlop", nose_ray, 16, 6, eval_body, 0.0035, mats["decal_nose_dunlop"], parent, collection
+            "Decal_NoseDunlop", nose_ray, 24, 8, eval_body, 0.007, mats["decal_nose_dunlop"], parent, collection
         )
     )
 
-    # 3) Side Decals (Both Sides, Ray-Cast Projected onto Final Body Mesh, Upright & Unclipped!)
+    # 3) Side Decals (Both Sides, Ray-Cast Projected, Upright & Unclipped!)
     for side, tag in [(-1.0, "L"), (1.0, "R")]:
-        # Clean Door #17 + Angled "D" Arrow Panel (zero ugly grey trapezoid!)
         def make_door_ray(s_sign):
             def d_ray(u, v):
                 y = (0.64 - u * 1.02) if s_sign < 0 else (-0.38 + u * 1.02)
@@ -2263,11 +2247,10 @@ def build_livery_decals_and_plate(mats, eval_body, parent, collection):
 
         objs.append(
             project_decal_onto_body(
-                f"Decal_Door17_{tag}", make_door_ray(side), 16, 10, eval_body, 0.0035, mats["decal_door"], parent, collection
+                f"Decal_Door17_{tag}", make_door_ray(side), 16, 10, eval_body, 0.004, mats["decal_door"], parent, collection
             )
         )
 
-        # Lower Front Bumper "GRAN TURISMO" — shifted +0.12 m forward (+Y) so 100% unclipped ahead of wheel arch!
         def make_bumper_gt_ray(s_sign):
             def b_ray(u, v):
                 y = (2.10 - u * 0.28) if s_sign < 0 else (1.82 + u * 0.28)
@@ -2280,11 +2263,10 @@ def build_livery_decals_and_plate(mats, eval_body, parent, collection):
 
         objs.append(
             project_decal_onto_body(
-                f"Decal_BumperGT_{tag}", make_bumper_gt_ray(side), 10, 4, eval_body, 0.0035, mats["decal_bumper_gt"], parent, collection
+                f"Decal_BumperGT_{tag}", make_bumper_gt_ray(side), 12, 4, eval_body, 0.0045, mats["decal_bumper_gt"], parent, collection
             )
         )
 
-        # Front Fender Arch "DUNLOP" Decal (above front wheel arch)
         def make_fender_dunlop_ray(s_sign):
             def fd_ray(u, v):
                 y = (1.54 - u * 0.38) if s_sign < 0 else (1.16 + u * 0.38)
@@ -2297,7 +2279,7 @@ def build_livery_decals_and_plate(mats, eval_body, parent, collection):
 
         objs.append(
             project_decal_onto_body(
-                f"Decal_FenderDunlop_{tag}", make_fender_dunlop_ray(side), 10, 4, eval_body, 0.0035, mats["decal_nose_dunlop"], parent, collection
+                f"Decal_FenderDunlop_{tag}", make_fender_dunlop_ray(side), 12, 4, eval_body, 0.0045, mats["decal_nose_dunlop"], parent, collection
             )
         )
 
@@ -2314,7 +2296,7 @@ def build_complete_car(mats, car_collection):
     eval_body = body_obj.evaluated_get(depsgraph)
 
     build_greenhouse_and_glass(mats, car_root, car_collection)
-    build_photoreal_headlights_and_taillight(mats, car_root, car_collection)
+    build_photoreal_headlights_and_taillight(mats, eval_body, car_root, car_collection)
     build_aero_package(mats, eval_body, car_root, car_collection)
     build_dark_interior_cockpit(mats, car_root, car_collection)
     build_livery_decals_and_plate(mats, eval_body, car_root, car_collection)
@@ -2351,17 +2333,17 @@ def build_studio_environment(studio_collection):
     mat_floor = bpy.data.materials.new("Studio_LightGreySweep")
     mat_floor.use_nodes = True
     bsdf = mat_floor.node_tree.nodes["Principled BSDF"]
-    set_bsdf_input(bsdf, "Base Color", hex_to_linear_rgba("#EAECEF"))
-    set_bsdf_input(bsdf, "Roughness", 0.82)
-    set_bsdf_input(bsdf, "Specular IOR Level", 0.22)
+    set_bsdf_input(bsdf, "Base Color", hex_to_linear_rgba("#ECEEF1"))
+    set_bsdf_input(bsdf, "Roughness", 0.84)
+    set_bsdf_input(bsdf, "Specular IOR Level", 0.20)
     create_mesh_object("Studio_Cyclorama", bm, mat=mat_floor, smooth=True, collection=studio_collection)
 
     world = bpy.data.worlds.new("Studio_World")
     bpy.context.scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = hex_to_linear_rgba("#EBEEF2")
-    bg.inputs["Strength"].default_value = 0.62
+    bg.inputs["Color"].default_value = hex_to_linear_rgba("#EEF0F3")
+    bg.inputs["Strength"].default_value = 0.65
 
     def add_area_light(name, loc, target, energy, size_x, size_y, color=(1.0, 1.0, 1.0)):
         ld = bpy.data.lights.new(name, type="AREA")
@@ -2376,10 +2358,10 @@ def build_studio_environment(studio_collection):
         studio_collection.objects.link(lo)
         return lo
 
-    add_area_light("Light_OverheadStrip", (0.0, 0.2, 4.4), (0.0, 0.0, 0.6), energy=1150.0, size_x=2.4, size_y=7.2, color=(1.0, 0.995, 0.985))
-    add_area_light("Light_KeyFrontLeft", (-4.8, 4.2, 2.5), (0.0, 0.3, 0.62), energy=820.0, size_x=4.2, size_y=2.6, color=(1.0, 0.99, 0.97))
-    add_area_light("Light_FillRight", (5.2, 1.5, 2.2), (0.0, 0.0, 0.60), energy=460.0, size_x=4.2, size_y=2.4, color=(0.95, 0.97, 1.0))
-    add_area_light("Light_RimRear", (2.8, -5.2, 2.8), (0.0, -0.8, 0.80), energy=580.0, size_x=3.8, size_y=2.0, color=(0.96, 0.98, 1.0))
+    add_area_light("Light_OverheadStrip", (0.0, 0.2, 4.4), (0.0, 0.0, 0.6), energy=1200.0, size_x=2.4, size_y=7.2, color=(1.0, 0.995, 0.985))
+    add_area_light("Light_KeyFrontLeft", (-4.8, 4.2, 2.5), (0.0, 0.3, 0.62), energy=850.0, size_x=4.2, size_y=2.6, color=(1.0, 0.99, 0.97))
+    add_area_light("Light_FillRight", (5.2, 1.5, 2.2), (0.0, 0.0, 0.60), energy=480.0, size_x=4.2, size_y=2.4, color=(0.95, 0.97, 1.0))
+    add_area_light("Light_RimRear", (2.8, -5.2, 2.8), (0.0, -0.8, 0.80), energy=600.0, size_x=3.8, size_y=2.0, color=(0.96, 0.98, 1.0))
 
 
 def get_car_world_corners(car_collection):
@@ -2483,7 +2465,7 @@ def configure_cycles(samples, res_x, res_y):
             scene.view_settings.look = "None"
     except Exception:
         scene.view_settings.view_transform = "Filmic"
-    scene.view_settings.exposure = -0.28
+    scene.view_settings.exposure = -0.38
 
     scene.render.resolution_x = res_x
     scene.render.resolution_y = res_y
@@ -2646,6 +2628,7 @@ def main():
     }
 
     shot_keys = ["1", "2", "3", "4"] if args.shot == "all" else [args.shot]
+    total_start = time.time()
     for key in shot_keys:
         filename, cam_obj = shots[key]
         bpy.context.scene.camera = cam_obj
@@ -2658,7 +2641,7 @@ def main():
         print(f"[SHOT {key}] Rendered {out_png} in {dt:.2f}s | tris={metrics['total_car_tris']} min_z={metrics['min_z_m']}")
 
     if args.shot == "all":
-        write_metrics_json(os.path.join(args.out, "gt3_metrics_shot_all.json"), car_col, 0.0)
+        write_metrics_json(os.path.join(args.out, "gt3_metrics_shot_all.json"), car_col, time.time() - total_start)
 
 
 if __name__ == "__main__":
