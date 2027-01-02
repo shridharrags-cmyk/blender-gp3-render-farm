@@ -83,6 +83,7 @@ jobs:
           TAG="nyc-landmarks-run-${{ github.run_number }}"
           mapfile -t ASSETS < <(find /tmp/all_lm -maxdepth 1 -type f | sort)
           gh release create "$TAG" "${ASSETS[@]}" \
+            -R "${{ github.repository }}" \
             --title "NYC Velo Hero Landmarks #${{ github.run_number }}" \
             --notes "6 Blender 5.0.1 Cycles AgX hero landmarks (.glb + beauty renders)."
         env:
