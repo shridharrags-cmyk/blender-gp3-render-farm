@@ -50,8 +50,9 @@ jobs:
                   page.on("console", lambda m: errors.append(f"CON:{m.type}: {m.text}") if m.type == "error" else None)
                   page.goto("http://127.0.0.1:8795/", wait_until="domcontentloaded", timeout=30000)
                   page.wait_for_function("() => !!window.__NYCVELO_DEBUG__", timeout=25000)
-                  page.wait_for_function("() => window.__NYCVELO_DEBUG__.stats().heroLoaded >= 6", timeout=30000)
-                  time.sleep(2.0)
+                  page.wait_for_function("() => window.__NYCVELO_DEBUG__.stats().heroLoaded >= 6", timeout=35000)
+                  time.sleep(1.5)
+                  page.evaluate("window.__NYCVELO_DEBUG__.pause()") # Stop SwiftShader rAF contention during snaps
 
                   shots = [
                       ("01_ts_dusk_chase.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 24, 0, 0);"),
@@ -67,12 +68,11 @@ jobs:
 
                   for fname, js in shots:
                       page.evaluate(js)
-                      time.sleep(0.55)
                       page.evaluate("window.__NYCVELO_DEBUG__.renderOnce()")
                       st = page.evaluate("window.__NYCVELO_DEBUG__.stats()")
                       metrics[fname] = st
-                      page.screenshot(path=str(out / fname), timeout=20000)
-                      print(f"SHOT {fname}: calls={st['drawCalls']} tris={st['triangles']} hero={st['heroLoaded']} bikeGLB={st['bikeGLB']} tex={st['textures']}")
+                      page.screenshot(path=str(out / fname), timeout=60000)
+                      print(f"SHOT {fname}: hero={st['heroLoaded']} bikeGLB={st['bikeGLB']} tex={st['textures']}")
 
                   br.close()
           finally:

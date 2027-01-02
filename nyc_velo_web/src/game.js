@@ -89,10 +89,20 @@ bike.loadGLB(); // Auto-upgrades to Blender 5.0.1 hero_bike.glb if present
 
 let world = null;
 let customTrackEl = null;
+let paused = false;
+let lastSceneCalls = 0, lastSceneTris = 0;
 
 function renderFrame() {
-  if (state.quality === 'tablet') renderer.render(scene, camera);
-  else composer.render();
+  if (state.quality === 'tablet') {
+    renderer.render(scene, camera);
+    lastSceneCalls = renderer.info.render.calls;
+    lastSceneTris = renderer.info.render.triangles;
+  } else {
+    composer.render();
+    // Capture scene-pass stats cleanly (OutputPass alone shows calls=1)
+    lastSceneCalls = renderer.info.render.calls;
+    lastSceneTris = renderer.info.render.triangles;
+  }
 }
 
 function applyMood(idx) {
@@ -382,6 +392,7 @@ function bindUI() {
 
 let lastT = performance.now(), acc = 0;
 function tick(now) {
+  if (paused) return;
   const rawDt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000)); lastT = now; acc += rawDt;
   while (acc >= 1 / 120) { stepPhysics(1 / 120); acc -= 1 / 120; }
   bike.root.position.set(state.x, state.y, state.z); bike.root.rotation.y = state.yaw;
@@ -421,7 +432,18 @@ async function init() {
     openShop: (k = 'bike') => openShop(world.shops.find((x) => x.kind === k) || world.shops[0]),
     closeShop,
     lookAt: (cx, cy, cz, tx, ty, tz) => { camera.fov = 54; camera.updateProjectionMatrix(); camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz); renderFrame(); },
-    renderOnce: renderFrame,
+    pause: () => { paused = true; },
+    resume: () => { if (paused) { paused = false; lastT = performance.now(); requestAnimationFrame(tick); } },
+    renderOnce: () => {
+      if (world) {
+        sun.position.set(state.x + mood.sunPos[0] * 0.45, Math.max(40, mood.sunPos[1] * 0.8), state.z + mood.sunPos[2] * 0.45);
+        sun.target.position.set(state.x, 0, state.z);
+        skyPack.skyMesh.position.copy(camera.position);
+        bike.root.position.set(state.x, state.y, state.z);
+        bike.root.rotation.y = state.yaw;
+      }
+      renderFrame();
+    },
   };
   requestAnimationFrame(tick);
 }
