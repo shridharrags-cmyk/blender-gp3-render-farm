@@ -80,7 +80,8 @@ jobs:
               -map "[out]" -frames:v 1 /tmp/all_gt3/neon_gt3_turnaround_2x2.jpg
           fi
           TAG="neon-gt3-run-${{ github.run_number }}"
-          gh release create "$TAG" /tmp/all_gt3/* \
+          mapfile -t ASSETS < <(find /tmp/all_gt3 -maxdepth 1 -type f | sort)
+          gh release create "$TAG" "${ASSETS[@]}" \
             --repo "${{ github.repository }}" \
             --title "Gemini Neon Pure-Prompt GT3 Car ($TAG)" \
             --notes "Unmodified Gemini Neon (Task mode) Blender 5.0.1 Cycles AgX GT3 car render turnaround + GLB."
