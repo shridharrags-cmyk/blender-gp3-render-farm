@@ -66,6 +66,7 @@ const skyPack = createSkyAndEnv(renderer, mood);
 scene.add(skyPack.skyMesh);
 scene.environment = skyPack.bakeEnv();
 scene.environmentIntensity = mood.envIntensity;
+skyPack.loadHDRI(scene); // Real CC0 golden-hour HDRI metallic/glass reflections!
 
 // Pooled rain streak system
 const RAIN_COUNT = 520;
@@ -117,6 +118,7 @@ function applyMood(idx) {
   skyPack.skyMat.uniforms.uMid.value.set(mood.skyMid);
   skyPack.skyMat.uniforms.uHorizon.value.set(mood.skyHorizon);
   skyPack.skyMat.uniforms.uHorizonWarm.value.set(mood.skyHorizonWarm || mood.skyHorizon);
+  skyPack.skyMat.uniforms.uCloudDark.value.set(mood.cloudDark || mood.skyMid);
   skyPack.skyMat.uniforms.uGround.value.set(mood.skyGround);
   skyPack.skyMat.uniforms.uSunDir.value.set(...mood.sunPos).normalize();
   skyPack.skyMat.uniforms.uSunColor.value.set(mood.sunColor);
@@ -328,8 +330,21 @@ function updateCamera(dt) {
 function updateLODAndEffects(dt) {
   state.time += dt;
   skyPack.skyMat.uniforms.uTime.value = state.time;
-  if (world.waterUniforms) world.waterUniforms.uTime.value = state.time;
-  if (world.beaconMat) world.beaconMat.color.setHex(Math.sin(state.time * 3.2) > 0 ? 0xff2244 : 0x550814);
+  if (world.water) world.water.material.uniforms.time.value += dt * 0.65;
+  if (world.ferrisWheel) world.ferrisWheel.rotation.z += dt * 0.08;
+  for (let i = 0; i < world.searchlights.length; i++) {
+    const sl = world.searchlights[i];
+    sl.mesh.rotation.z = Math.sin(state.time * 0.35 + sl.phase) * 0.28;
+    sl.mesh.rotation.x = Math.cos(state.time * 0.27 + sl.phase) * 0.16;
+  }
+  for (let i = 0; i < world.planes.length; i++) {
+    const p = world.planes[i];
+    p.angle += dt * p.speed;
+    p.group.position.set(Math.cos(p.angle) * p.rad, p.alt, 320 + Math.sin(p.angle) * p.rad);
+    p.group.rotation.y = -p.angle;
+    p.strobe.visible = Math.sin(state.time * 6.5 + i * 2) > 0.55;
+  }
+  if (world.beaconMat) world.beaconMat.color.setHex(Math.sin(state.time * 3.2) > 0 ? 0xff2244 : 0x440610);
   for (let i = 0; i < world.stars.length; i++) {
     const st = world.stars[i]; if (!st.collected) { st.mesh.rotation.y += dt * 1.9; st.mesh.position.y = 1.9 + Math.sin(state.time * 2.8 + i) * 0.35; }
   }

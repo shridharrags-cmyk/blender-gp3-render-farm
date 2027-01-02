@@ -55,24 +55,26 @@ jobs:
                   page.evaluate("window.__NYCVELO_DEBUG__.pause()") # Stop SwiftShader rAF contention during snaps
 
                   shots = [
-                      ("01_ts_dusk_chase.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 24, 0, 0);"),
+                      ("01_ts_dusk_chase.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 28, 0, 0);"),
                       ("02_ts_night_cinema.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(0, 12, 0, 1);"),
                       ("03_ts_golden_hero.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(0, -18, Math.PI, 0);"),
-                      ("04_liberty_golden.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(-452, 1042, 0.9, 0); window.__NYCVELO_DEBUG__.lookAt(-385, 28, 1140, -510, 48, 1055);"),
-                      ("05_brooklyn_bridge_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(175, 765, -1.4, 0); window.__NYCVELO_DEBUG__.lookAt(180, 42, 935, 265, 36, 785);"),
-                      ("06_midtown_esb_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(18, 295, 0, 0); window.__NYCVELO_DEBUG__.lookAt(6, 34, 175, -52, 118, 342);"),
-                      ("07_fidi_wtc_night.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(-115, 720, 1.5, 0); window.__NYCVELO_DEBUG__.lookAt(-25, 52, 540, -195, 130, 725);"),
-                      ("08_handlebar_fpv_ts.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 22, 0, 2);"),
+                      ("04_liberty_golden.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(-452, 1042, 0.9, 0); window.__NYCVELO_DEBUG__.lookAt(-690, 118, 1290, -85, 65, 680);"),
+                      ("05_brooklyn_bridge_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(175, 765, -1.4, 0); window.__NYCVELO_DEBUG__.lookAt(180, 46, 945, 255, 36, 785);"),
+                      ("06_midtown_esb_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(18, 295, 0, 0); window.__NYCVELO_DEBUG__.lookAt(6, 36, 175, -52, 118, 342);"),
+                      ("07_fidi_wtc_night.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(-115, 720, 1.5, 0); window.__NYCVELO_DEBUG__.lookAt(-45, 58, 520, -195, 130, 725);"),
+                      ("08_image2_panorama.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.lookAt(-520, 82, 1180, -160, 48, 720);"),
                       ("09_velo_shop_ui.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(-38, -8, 1.2, 0); window.__NYCVELO_DEBUG__.openShop('bike');"),
                   ]
 
                   for fname, js in shots:
                       page.evaluate(js)
+                      if "shop" in fname:
+                          time.sleep(0.35)
                       page.evaluate("window.__NYCVELO_DEBUG__.renderOnce()")
                       st = page.evaluate("window.__NYCVELO_DEBUG__.stats()")
                       metrics[fname] = st
                       page.screenshot(path=str(out / fname), timeout=60000)
-                      print(f"SHOT {fname}: hero={st['heroLoaded']} bikeGLB={st['bikeGLB']} tex={st['textures']}")
+                      print(f"SHOT {fname}: blds={st['realBuildings']} hero={st['heroLoaded']} bikeGLB={st['bikeGLB']} tex={st['textures']}")
 
                   br.close()
           finally:
@@ -95,7 +97,7 @@ jobs:
             -i /tmp/nyc_qa/05_brooklyn_bridge_dusk.png \
             -i /tmp/nyc_qa/06_midtown_esb_dusk.png \
             -i /tmp/nyc_qa/07_fidi_wtc_night.png \
-            -i /tmp/nyc_qa/08_handlebar_fpv_ts.png \
+            -i /tmp/nyc_qa/08_image2_panorama.png \
             -i /tmp/nyc_qa/09_velo_shop_ui.png \
             -filter_complex "[0][1][2][3][4][5][6][7][8]xstack=inputs=9:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0|w0+w1_h0|0_h0+h3|w0_h0+h3|w0+w1_h0+h3,scale=1920:-1" \
             -frames:v 1 /tmp/nyc_qa/nyc_velo_sheet_3x3.jpg
