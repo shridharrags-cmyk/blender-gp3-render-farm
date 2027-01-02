@@ -177,10 +177,10 @@ export async function buildNYCWorld(scene, mood, onProgress) {
   const fStl = createMicroFacadePBR('steel', 202);
   const fChp = createMicroFacadePBR('champagne', 303);
   const fCol = createMicroFacadePBR('cool', 404);
+  const fBrk = createMicroFacadePBR('terracotta', 505);
   const storeAtlas = createStorefrontAtlas();
   const realAsphalt = loadRealPBR(36, 36, 'asphalt');
   const realConcrete = loadRealPBR(22, 22, 'concrete');
-  const realBrick = loadRealPBR(6, 12, 'brick');
   const roadAveTex = createRoadStripeTexture('avenue');
   const roadBridgeTex = createRoadStripeTexture('bridge');
   const roadCauseTex = createRoadStripeTexture('causeway');
@@ -204,10 +204,7 @@ export async function buildNYCWorld(scene, mood, onProgress) {
     map: storeAtlas.map, emissive: new THREE.Color('#ffdfaa'), emissiveMap: storeAtlas.emissiveMap,
     emissiveIntensity: 1.45, roughness: 0.28, metalness: 0.35,
   });
-  const matBrickWall = new THREE.MeshStandardMaterial({
-    map: realBrick.map, normalMap: realBrick.normalMap, normalScale: new THREE.Vector2(1.0, 1.0),
-    roughness: 0.82, metalness: 0.05, color: '#9c7d72',
-  });
+  const matBrickWall = mkTowerMat(fBrk, '#c7a498', 0.68, 0.14, 1.05); // Lit warm SoHo cast-iron/brick windows!
   const matConcrete = new THREE.MeshStandardMaterial({
     map: realConcrete.map, normalMap: realConcrete.normalMap, normalScale: new THREE.Vector2(0.7, 0.7),
     roughness: 0.78, metalness: 0.06, color: '#8f929c',
@@ -261,17 +258,17 @@ export async function buildNYCWorld(scene, mood, onProgress) {
   const parkGround = new THREE.Mesh(new THREE.BoxGeometry(440, 0.35, 290), grassMat);
   parkGround.position.set(35, 0.06, -370); parkGround.receiveShadow = true; scene.add(parkGround);
 
-  // --- REAL-TIME WET TIMES SQUARE PLAZA REFLECTOR (reflects billboards & TKTS upside down!) ---
-  const wetMirror = new Reflector(new THREE.PlaneGeometry(52, 130), {
+  // --- Balanced wet asphalt reflector (shows asphalt grain + stripes + vivid upside-down neon!) ---
+  const wetMirror = new Reflector(new THREE.PlaneGeometry(46, 118), {
     clipBias: 0.004,
     textureWidth: 512,
     textureHeight: 512,
-    color: 0x555e72,
+    color: 0x3b4458,
   });
   wetMirror.rotation.x = -Math.PI / 2;
-  wetMirror.position.set(0, 0.03, -2);
+  wetMirror.position.set(0, 0.035, -2);
   wetMirror.material.transparent = true;
-  wetMirror.material.opacity = 0.24;
+  wetMirror.material.opacity = 0.22;
   scene.add(wetMirror);
 
   // --- Rideable Main Boulevards + Raised Granite Sidewalks/Curbs ---
@@ -294,7 +291,6 @@ export async function buildNYCWorld(scene, mood, onProgress) {
   addRoad(-255, -450, -255, 810, 18, roadAveTex);
   addRoad(250, -460, 250, 320, 18, roadAveTex);
   addRoad(-150, 740, 95, 755, 22, roadAveTex);
-  addRoad(95, 755, 430, 815, 20, roadBridgeTex, 0.35);
   addRoad(-160, 875, -432, 1024, 16, roadCauseTex, 0.32);
 
   // Raised concrete sidewalks flanking Broadway / Times Square
@@ -472,19 +468,36 @@ export async function buildNYCWorld(scene, mood, onProgress) {
   const buckets = { obs: [], stl: [], chp: [], col: [], brk: [] };
   const setbacks = [], storefronts = [], beacons = [];
 
+  // Exact Manhattan + Brooklyn dry-land polygons so ZERO skyscrapers ever stand in NY Harbor!
+  const onManhattanLand = (x, z) => {
+    if (z < -500 || z > 895) return false;
+    if (x < -275 || x > 325) return false;
+    // Narrow lower tip south of z=550
+    if (z > 550) {
+      const t = (z - 550) / 345;
+      const minX = -265 + t * 135;
+      const maxX = 240 - t * 315;
+      if (x < minX || x > maxX) return false;
+    }
+    return true;
+  };
+  const onBrooklynLand = (x, z) => x >= 390 && x <= 960 && z >= 390 && z <= 1180;
+
   const clearPad = (x, z, w, d) => {
+    if (!onManhattanLand(x, z) && !onBrooklynLand(x, z)) return false;
+    if (Math.hypot(x + 510, z - 1055) < 160) return false; // Liberty Island open harbor!
     if (Math.abs(x) < 38 && z > -98 && z < 138) return false;
     if (Math.abs(x) < 23 && z > -490 && z < 360) return false;
     if (Math.abs(z) < 20 && Math.abs(x) < 250) return false;
     if (Math.abs(z - 300) < 20 && Math.abs(x) < 280) return false;
     if (Math.abs(z + 230) < 20 && Math.abs(x) < 260) return false;
-    if (Math.abs(x + 255) < 20) return false;
+    if (Math.abs(x + 255) < 22) return false;
     if (z < -235 && x > -190 && x < 260) return false;
     if (Math.hypot(x + 52, z - 342) < 58) return false;
     if (Math.hypot(x - 255, z - 270) < 48) return false;
     if (Math.hypot(x + 195, z - 725) < 60) return false;
     if (Math.hypot(x + 140, z - 740) < 48) return false;
-    if (x > 80 && z > 690 && z < 860) return false;
+    if (x > 80 && x < 395 && z > 690 && z < 860) return false;
     return w <= 110 && d <= 110;
   };
 
@@ -646,8 +659,22 @@ export async function buildNYCWorld(scene, mood, onProgress) {
     scene.add(g);
   });
 
+  // Shoreline necklace of glowing golden waterfront lights (Image 2 signature!)
+  const shorePts = [];
+  for (let z = -420; z <= 820; z += 42) shorePts.push([-272, z]);
+  for (let t = 0; t <= 1; t += 0.08) shorePts.push([-265 + t * 135, 550 + t * 345]);
+  for (let t = 0; t <= 1; t += 0.08) shorePts.push([240 - t * 315, 550 + t * 345]);
+  for (let z = 440; z <= 1060; z += 55) shorePts.push([388, z]);
+  const shoreIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1.15, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffc864 }), shorePts.length);
+  shorePts.forEach(([x, z], i) => {
+    dummy.position.set(x, 2.2, z); dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+    shoreIM.setMatrixAt(i, dummy.matrix);
+  });
+  shoreIM.instanceMatrix.needsUpdate = true;
+  scene.add(shoreIM);
+
   const starCoords = [
-    [0, -18], [0, -140], [20, -290], [0, 180], [0, 295],
+    [0, -36], [0, -140], [20, -290], [0, 180], [0, 295],
     [120, 300], [215, 275], [-60, 510], [-135, 735],
     [160, 765], [270, 785], [395, 810],
     [-230, 915], [-330, 970], [-420, 1020], [-465, 1045],

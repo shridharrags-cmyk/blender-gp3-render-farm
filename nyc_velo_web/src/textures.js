@@ -27,11 +27,12 @@ export function createMicroFacadePBR(style = 'obsidian', seed = 101) {
   const rand = rng(seed);
 
   const pal = {
-    obsidian: { wall: '#0c111d', mullion: '#1d2738', roughWall: 140, roughGlass: 18, winW: 5, winH: 7, gapX: 2, gapY: 5, litRate: 0.44, warmBias: 0.78 },
-    steel:    { wall: '#121824', mullion: '#2c394d', roughWall: 110, roughGlass: 16, winW: 6, winH: 6, gapX: 2, gapY: 4, litRate: 0.40, warmBias: 0.62 },
-    champagne:{ wall: '#282320', mullion: '#4c4338', roughWall: 165, roughGlass: 24, winW: 5, winH: 8, gapX: 3, gapY: 6, litRate: 0.46, warmBias: 0.90 },
-    cool:     { wall: '#0f1726', mullion: '#24354d', roughWall: 120, roughGlass: 14, winW: 6, winH: 7, gapX: 1, gapY: 5, litRate: 0.42, warmBias: 0.45 },
-  }[style] || { wall: '#0c111d', mullion: '#1d2738', roughWall: 140, roughGlass: 18, winW: 5, winH: 7, gapX: 2, gapY: 5, litRate: 0.44, warmBias: 0.78 };
+    obsidian: { wall: '#090e1a', mullion: '#192233', roughWall: 140, roughGlass: 16, winW: 5, winH: 7, gapX: 2, gapY: 5, litRate: 0.46, warmBias: 0.82 },
+    steel:    { wall: '#101622', mullion: '#283548', roughWall: 110, roughGlass: 15, winW: 6, winH: 6, gapX: 2, gapY: 4, litRate: 0.42, warmBias: 0.66 },
+    champagne:{ wall: '#241f1c', mullion: '#473e34', roughWall: 165, roughGlass: 22, winW: 5, winH: 8, gapX: 3, gapY: 6, litRate: 0.48, warmBias: 0.92 },
+    cool:     { wall: '#0c1424', mullion: '#213148', roughWall: 120, roughGlass: 14, winW: 6, winH: 7, gapX: 1, gapY: 5, litRate: 0.44, warmBias: 0.50 },
+    terracotta:{ wall: '#2e1d19', mullion: '#4a2f28', roughWall: 185, roughGlass: 24, winW: 6, winH: 9, gapX: 4, gapY: 6, litRate: 0.45, warmBias: 0.94 },
+  }[style] || { wall: '#090e1a', mullion: '#192233', roughWall: 140, roughGlass: 16, winW: 5, winH: 7, gapX: 2, gapY: 5, litRate: 0.46, warmBias: 0.82 };
 
   gd.fillStyle = pal.wall; gd.fillRect(0, 0, W, H);
   ge.fillStyle = '#000000'; ge.fillRect(0, 0, W, H);
