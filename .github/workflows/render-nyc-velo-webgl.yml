@@ -50,16 +50,17 @@ jobs:
                   page.on("console", lambda m: errors.append(f"CON:{m.type}: {m.text}") if m.type == "error" else None)
                   page.goto("http://127.0.0.1:8795/", wait_until="domcontentloaded", timeout=30000)
                   page.wait_for_function("() => !!window.__NYCVELO_DEBUG__", timeout=25000)
-                  time.sleep(2.2) # Wait for billboard PNGs + GIS
+                  page.wait_for_function("() => window.__NYCVELO_DEBUG__.stats().heroLoaded >= 6", timeout=30000)
+                  time.sleep(2.0)
 
                   shots = [
                       ("01_ts_dusk_chase.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 24, 0, 0);"),
                       ("02_ts_night_cinema.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(0, 12, 0, 1);"),
                       ("03_ts_golden_hero.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(0, -18, Math.PI, 0);"),
-                      ("04_liberty_golden.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(-458, 1045, 0.72, 0); window.__NYCVELO_DEBUG__.lookAt(-418, 28, 1148, -510, 62, 1055);"),
-                      ("05_brooklyn_bridge_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(155, 760, -1.5, 0); window.__NYCVELO_DEBUG__.lookAt(130, 26, 865, 290, 28, 785);"),
-                      ("06_midtown_esb_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 295, 0, 0); window.__NYCVELO_DEBUG__.lookAt(75, 42, 235, -48, 120, 340);"),
-                      ("07_fidi_wtc_night.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(-115, 720, 1.5, 0); window.__NYCVELO_DEBUG__.lookAt(-35, 38, 610, -195, 130, 725);"),
+                      ("04_liberty_golden.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(-452, 1042, 0.9, 0); window.__NYCVELO_DEBUG__.lookAt(-385, 28, 1140, -510, 48, 1055);"),
+                      ("05_brooklyn_bridge_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(175, 765, -1.4, 0); window.__NYCVELO_DEBUG__.lookAt(180, 42, 935, 265, 36, 785);"),
+                      ("06_midtown_esb_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(18, 295, 0, 0); window.__NYCVELO_DEBUG__.lookAt(95, 58, 195, -52, 110, 342);"),
+                      ("07_fidi_wtc_night.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(-115, 720, 1.5, 0); window.__NYCVELO_DEBUG__.lookAt(-25, 52, 540, -195, 130, 725);"),
                       ("08_handlebar_fpv_ts.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 22, 0, 2);"),
                       ("09_velo_shop_ui.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(-38, -8, 1.2, 0); window.__NYCVELO_DEBUG__.openShop('bike');"),
                   ]
@@ -71,7 +72,7 @@ jobs:
                       st = page.evaluate("window.__NYCVELO_DEBUG__.stats()")
                       metrics[fname] = st
                       page.screenshot(path=str(out / fname), timeout=20000)
-                      print(f"SHOT {fname}: calls={st['drawCalls']} tris={st['triangles']} buildings={st['realBuildings']} mood={st['mood']}")
+                      print(f"SHOT {fname}: calls={st['drawCalls']} tris={st['triangles']} hero={st['heroLoaded']} bikeGLB={st['bikeGLB']} tex={st['textures']}")
 
                   br.close()
           finally:
