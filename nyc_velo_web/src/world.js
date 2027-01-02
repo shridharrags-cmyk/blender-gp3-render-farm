@@ -343,18 +343,18 @@ export async function buildNYCWorld(scene, mood, onProgress) {
   libPlaza.position.y = 0.06; libGroup.add(libPlaza);
   scene.add(libGroup);
 
-  // Marina piers with sleek illuminated yachts (Image 2 signature!)
+  // Marina piers neatly tucked along Hudson waterfront (zero overlap with Liberty Causeway!)
   const boatHull = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.25, metalness: 0.35 });
   const boatGlow = new THREE.MeshBasicMaterial({ color: 0xffe8b0 });
   for (let p = 0; p < 3; p++) {
-    const pz = 840 + p * 68;
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(92, 1.2, 7.5), matConcrete);
-    pier.position.set(-305, -0.6, pz); scene.add(pier);
+    const pz = 685 + p * 62;
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(88, 1.2, 7.5), matConcrete);
+    pier.position.set(-308, -0.6, pz); scene.add(pier);
     for (let b = 0; b < 4; b++) {
       const boat = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.4, 4.2), boatHull);
-      boat.position.set(-275 - b * 20, -0.5, pz + (b % 2 === 0 ? 7.5 : -7.5)); scene.add(boat);
+      boat.position.set(-278 - b * 19, -0.5, pz + (b % 2 === 0 ? 7.5 : -7.5)); scene.add(boat);
       const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.5, 2.8), boatGlow);
-      cabin.position.set(-275 - b * 20, 1.1, pz + (b % 2 === 0 ? 7.5 : -7.5)); scene.add(cabin);
+      cabin.position.set(-278 - b * 19, 1.1, pz + (b % 2 === 0 ? 7.5 : -7.5)); scene.add(cabin);
     }
   }
 
