@@ -290,8 +290,8 @@ export async function buildNYCWorld(scene, mood, onProgress) {
     placeGLBGrounded(gltfLoader, 'assets/models/one_wtc.glb', { x: -195, z: 725, rotY: Math.PI / 8, scale: 2.45, boostEmissive: true }, heroGroup),
     // Chrysler Building (7-tier stainless sunburst crown)
     placeGLBGrounded(gltfLoader, 'assets/models/chrysler.glb', { x: 255, z: 270, rotY: 0, scale: 2.45, boostEmissive: true }, heroGroup),
-    // Brooklyn Bridge (Gothic twin stone arches + catenary cables spanning East River!)
-    placeGLBGrounded(gltfLoader, 'assets/models/brooklyn_bridge.glb', { x: 262, z: 785, rotY: Math.atan2(430 - 95, 815 - 755) + Math.PI / 2, scale: 2.75 }, heroGroup),
+    // Brooklyn Bridge (Gothic twin stone arches + catenary cables grounded cleanly in East River!)
+    placeGLBGrounded(gltfLoader, 'assets/models/brooklyn_bridge.glb', { x: 262, z: 785, y: -2.2, rotY: Math.atan2(430 - 95, 815 - 755) + Math.PI / 2, scale: 2.75 }, heroGroup),
   ];
 
   // Colliders matched cleanly to hero landmarks
@@ -417,14 +417,14 @@ export async function buildNYCWorld(scene, mood, onProgress) {
   bolIM.instanceMatrix.needsUpdate = true; bolCapIM.instanceMatrix.needsUpdate = true;
   tsGroup.add(bolIM, bolCapIM);
 
-  // Colored bounce lights on wet Broadway asphalt
+  // Subtle colored bounce lights on wet Broadway asphalt (anti-hotspot tuned!)
   const addGlow = (col, x, y, z, int, dist) => {
-    const pl = new THREE.PointLight(col, int, dist, 1.6);
+    const pl = new THREE.PointLight(col, int, dist, 1.8);
     pl.position.set(x, y, z); tsGroup.add(pl);
   };
-  addGlow(0xff2e97, 22, 16, -14, 48, 125);
-  addGlow(0x00e5ff, -22, 16, 12, 48, 125);
-  addGlow(0xffb703, 0, 14, 48, 34, 100);
+  addGlow(0xff2e97, 24, 22, -14, 18, 115);
+  addGlow(0x00e5ff, -24, 22, 12, 18, 115);
+  addGlow(0xffb703, 0, 18, 48, 14, 95);
   scene.add(tsGroup);
 
   // =========================================================================
@@ -598,7 +598,7 @@ export async function buildNYCWorld(scene, mood, onProgress) {
     [160, 765], [270, 785], [395, 810],
     [-230, 915], [-330, 970], [-420, 1020], [-465, 1045],
   ];
-  const starMat = new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xffb300, emissiveIntensity: 1.8, metalness: 0.88, roughness: 0.18 });
+  const starMat = new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xffa800, emissiveIntensity: 0.72, metalness: 0.88, roughness: 0.22 });
   const starGeo = new THREE.OctahedronGeometry(1.45, 0);
   starCoords.forEach(([sx, sz], i) => {
     const m = new THREE.Mesh(starGeo, starMat);

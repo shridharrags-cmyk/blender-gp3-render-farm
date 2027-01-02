@@ -60,7 +60,7 @@ jobs:
                       ("03_ts_golden_hero.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(0, -18, Math.PI, 0);"),
                       ("04_liberty_golden.png", "window.__NYCVELO_DEBUG__.setMood('golden'); window.__NYCVELO_DEBUG__.setPose(-452, 1042, 0.9, 0); window.__NYCVELO_DEBUG__.lookAt(-385, 28, 1140, -510, 48, 1055);"),
                       ("05_brooklyn_bridge_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(175, 765, -1.4, 0); window.__NYCVELO_DEBUG__.lookAt(180, 42, 935, 265, 36, 785);"),
-                      ("06_midtown_esb_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(18, 295, 0, 0); window.__NYCVELO_DEBUG__.lookAt(95, 58, 195, -52, 110, 342);"),
+                      ("06_midtown_esb_dusk.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(18, 295, 0, 0); window.__NYCVELO_DEBUG__.lookAt(6, 34, 175, -52, 118, 342);"),
                       ("07_fidi_wtc_night.png", "window.__NYCVELO_DEBUG__.setMood('night'); window.__NYCVELO_DEBUG__.setPose(-115, 720, 1.5, 0); window.__NYCVELO_DEBUG__.lookAt(-25, 52, 540, -195, 130, 725);"),
                       ("08_handlebar_fpv_ts.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(0, 22, 0, 2);"),
                       ("09_velo_shop_ui.png", "window.__NYCVELO_DEBUG__.setMood('dusk'); window.__NYCVELO_DEBUG__.setPose(-38, -8, 1.2, 0); window.__NYCVELO_DEBUG__.openShop('bike');"),
